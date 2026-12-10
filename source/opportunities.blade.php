@@ -29,9 +29,8 @@ title: 商機中心
         $salesNameById[$partner['id']] = $partner['name'] ?? '';
         $partnerById[$partner['id']] = $partner;
     }
-    // 承接業務以商機 oem_sales_id 為準（與 opportunity-flow.js opportunitySalesName 一致）
+    // 列表「承接業務」欄：以商機 oem_sales_id 對應姓名
     $salesNameByOpportunity = [];
-    $salesFilterNames = [];
     foreach ($page->opportunities ?? [] as $oppItem) {
         $salesId = trim((string) ($oppItem['oem_sales_id'] ?? ''));
         if ($salesId !== '') {
@@ -40,6 +39,11 @@ title: 商機中心
             $name = ($oppItem['status'] ?? '') === 'draft' ? '' : '待指派';
         }
         $salesNameByOpportunity[$oppItem['id']] = $name;
+    }
+    // 篩選器「承接業務」：全部已核准原廠內部人員（業務／主管／高階）
+    $salesFilterNames = [];
+    foreach (oem_staff_options($page) as $staff) {
+        $name = trim((string) ($staff['name'] ?? ''));
         if ($name !== '') {
             $salesFilterNames[$name] = $name;
         }
@@ -107,7 +111,7 @@ title: 商機中心
                                         </div>
                                     </div>
                                 </label>
-                                <label class="flex flex-col gap-1">
+                                <label class="flex flex-col gap-1" data-requires="opportunity.filter.sales">
                                     <span class="text-[12px] font-medium tracking-[0.04em] text-gray4">承接業務</span>
                                     <div class="form-select" data-form-select data-opp-sales-filter>
                                         <input type="hidden" value="" data-form-select-value>
@@ -223,15 +227,15 @@ title: 商機中心
                     <div class="opp-list-scroll self-stretch">
                         <div class="opp-list-fit">
 
-                            {{-- 表頭 --}}
+                            {{-- 表頭：建立時間 → 客戶 → 報備者／身份 → 承接業務 → 狀態 → 編號 → 保護到期日 --}}
                             <div class="list-head opp-list-cols">
-                                <div class="min-w-0 text-cb3 text-gray4">編號</div>
+                                <div class="min-w-0 text-cb3 text-gray4">建立時間</div>
                                 <div class="min-w-0 text-cb3 text-gray4">客戶</div>
                                 <div class="min-w-0 text-cb3 text-gray4">報備者 / 身份</div>
                                 <div class="min-w-0 text-cb3 text-gray4">承接業務</div>
                                 <div class="min-w-0 text-cb3 text-gray4">狀態</div>
+                                <div class="min-w-0 text-cb3 text-gray4">編號</div>
                                 <div class="min-w-0 text-cb3 text-gray4">保護到期日</div>
-                                <div class="min-w-0 text-cb3 text-gray4">建立時間</div>
                                 <div class="min-w-0 text-cb3 text-gray4 text-right">動作</div>
                             </div>
 
@@ -268,8 +272,8 @@ title: 商機中心
                                         $partnerIdentity = trim((string) ($reporterPartner['identity'] ?? ''));
                                         $identityName = $identityLabels[$partnerIdentity] ?? '';
                                         $partnerLevel = trim((string) ($reporterPartner['level'] ?? ''));
-                                        $isDealerIdentity = in_array($partnerIdentity, ['dealer_tw', 'dealer_overseas'], true);
-                                        $levelName = (($reporterPartner['status'] ?? '') === 'approved' && $isDealerIdentity && $partnerLevel !== '')
+                                        $needsLevelIdentity = in_array($partnerIdentity, ['dealer_tw', 'dealer_overseas'], true);
+                                        $levelName = (($reporterPartner['status'] ?? '') === 'approved' && $needsLevelIdentity && $partnerLevel !== '')
                                             ? ($levelLabels[$partnerLevel] ?? $partnerLevel)
                                             : '';
                                         $reporterIdentity = $identityName !== ''
@@ -305,7 +309,7 @@ title: 商機中心
                                         data-sales-name="{{ $salesName }}"
                                         data-search="{{ $item['id'] }} {{ $item['customer'] }} {{ $dealerLabels[$item['dealer']] ?? '' }} {{ $reporterLabel }} {{ $reporterIdentity }} {{ $salesName }}"
                                     >
-                                        <div class="min-w-0 truncate text-eb2 text-gray5 uppercase">{{ $item['id'] }}</div>
+                                        <div class="min-w-0 whitespace-nowrap text-eb2 text-gray5" data-opp-created>{{ $createdDate !== '' ? $createdDate : '—' }}</div>
                                         <div class="min-w-0 truncate text-cb3 text-gray5" data-opp-customer>{{ $item['customer'] }}</div>
                                         <div class="min-w-0" data-opp-reporter title="{{ $reporterLine }}">
                                             <p class="truncate text-cb3 text-gray5" data-opp-reporter-name>{{ $reporterName !== '' ? $reporterName : '—' }}</p>
@@ -321,22 +325,39 @@ title: 商機中心
                                             <span class="status-pill status-{{ $currentStatus['value'] }}" data-opp-status>{{ $currentStatus['label'] }}</span>
                                         </div>
 
+                                        @php
+                                            $bookingCode = trim((string) ($item['booking_code'] ?? ''));
+                                            $rawId = (string) ($item['id'] ?? '');
+                                            // 總表編號：正式 N…／草稿 D…；審核中／未通過／T… 顯示 —
+                                            $itemStatus = (string) ($item['status'] ?? '');
+                                            if ($itemStatus === 'draft' || preg_match('/^D/i', $rawId)) {
+                                                $displayId = $rawId !== '' ? $rawId : '—';
+                                            } elseif (in_array($itemStatus, ['reviewing', 'not_passed', 'renewing'], true)) {
+                                                $displayId = '—';
+                                            } elseif ($bookingCode !== '' && preg_match('/^N/i', $bookingCode)) {
+                                                $displayId = $bookingCode;
+                                            } elseif (preg_match('/^N/i', $rawId)) {
+                                                $displayId = $rawId;
+                                            } else {
+                                                $displayId = '—';
+                                            }
+                                        @endphp
+                                        <div class="min-w-0 truncate text-eb2 text-gray5 uppercase" data-opp-id-cell>{{ $displayId !== '' ? $displayId : '—' }}</div>
                                         <div class="min-w-0 whitespace-nowrap text-eb2 text-gray5 uppercase" data-opp-protection>{{ $item['protection'] }}</div>
-                                        <div class="min-w-0 whitespace-nowrap text-eb2 text-gray5" data-opp-created>{{ $createdDate !== '' ? $createdDate : '—' }}</div>
 
                                         {{-- 編輯｜更多（審核中也用編輯進入詳情／審核頁） --}}
                                         <div class="min-w-0 inline-flex items-center justify-end gap-1" data-opp-actions>
                                             <a
                                                 href="{{ $item['status'] === 'draft'
                                                     ? site_href($page, '/opportunities/create') . '?draft=' . urlencode($item['id'])
-                                                    : ($item['status'] === 'rejected'
+                                                    : (in_array($item['status'], ['rejected', 'not_passed'], true)
                                                         ? site_href($page, '/opportunities/create') . '?id=' . urlencode($item['id'])
                                                         : site_href($page, '/opportunities/review') . '?id=' . urlencode($item['id'])) }}"
                                                 class="icon-action"
                                                 data-opp-edit-action
                                                 @if ($item['status'] === 'draft') data-requires="opportunity.create" @endif
-                                                aria-label="{{ $item['status'] === 'draft' ? '繼續編輯' : ($item['status'] === 'rejected' ? '補件編輯' : '編輯') }} {{ $item['id'] }}"
-                                                title="{{ $item['status'] === 'draft' ? '繼續編輯暫存檔' : ($item['status'] === 'rejected' ? '補件編輯' : ($item['status'] === 'reviewing' ? '檢視／審核商機' : ($item['status'] === 'renewing' ? '檢視／審核續期' : '編輯商機'))) }}"
+                                                aria-label="{{ $item['status'] === 'draft' ? '繼續編輯' : (in_array($item['status'], ['rejected', 'not_passed'], true) ? '補件編輯' : '編輯') }} {{ $item['id'] }}"
+                                                title="{{ $item['status'] === 'draft' ? '繼續編輯暫存檔' : (in_array($item['status'], ['rejected', 'not_passed'], true) ? '補件編輯' : ($item['status'] === 'reviewing' ? '檢視／審核商機' : ($item['status'] === 'renewing' ? '檢視／審核續期' : '編輯商機'))) }}"
                                             >
                                                 <i data-lucide="square-pen" class="w-4 h-4"></i>
                                             </a>

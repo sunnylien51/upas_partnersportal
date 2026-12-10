@@ -502,10 +502,15 @@ function applyOpportunityFilters() {
     const rows = document.querySelectorAll('[data-opp-row]');
     let visibleCount = 0;
 
+    const salesFilterAllowed = roleCan('opportunity.filter.sales');
     rows.forEach((row) => {
+        if (row.dataset.filterHide === '1') {
+            row.hidden = true;
+            return;
+        }
         const visibilityOk = row.dataset.visibilityAllowed !== '0';
         const statusOk = !status || row.dataset.status === status;
-        const salesOk = !sales || (row.dataset.salesName || '') === sales;
+        const salesOk = !salesFilterAllowed || !sales || (row.dataset.salesName || '') === sales;
         const dealerOk = !dealer || (row.dataset.dealer || '') === dealer;
         const countryOk = !country || (row.dataset.country || '') === country;
         const dateOk = opportunityDateInRange(row.dataset.oppDate || '', dateFrom, dateTo);
@@ -569,6 +574,7 @@ const NAV_CAPABILITIES = {
     '/marketing': ['marketing.manage'],
     '/support': ['support.create', 'support.manage', 'support.notify'],
     '/profile': ['profile.manage'],
+    '/admins/products': ['opportunity.product.manage'],
 };
 const rolesConfigEl = document.getElementById('app-roles-config');
 let rolesConfig = {
@@ -600,22 +606,12 @@ function readRolePreviewMode() {
 }
 
 function getRolePreviewMode() {
-    return document.body.dataset.previewRoleMode === 'full' ? 'full' : 'simple';
+    return 'full';
 }
 
-function setRolePreviewMode(mode) {
-    const next = mode === 'full' ? 'full' : 'simple';
-    localStorage.setItem(ROLE_MODE_KEY, next);
-    document.body.dataset.previewRoleMode = next;
-
-    document.querySelectorAll('[data-role-mode]').forEach((el) => {
-        el.hidden = el.dataset.roleMode !== next;
-    });
-
-    const badge = document.querySelector('[data-role-mode-badge]');
-    if (badge) {
-        badge.textContent = next === 'full' ? '工程師預覽' : '演示用';
-    }
+function setRolePreviewMode() {
+    localStorage.setItem(ROLE_MODE_KEY, 'full');
+    document.body.dataset.previewRoleMode = 'full';
 }
 
 function getPreviewRole() {
@@ -804,6 +800,15 @@ function applyPreviewRole(roleKey) {
         element.classList.toggle('is-role-hidden', !allowed);
     });
 
+    // 承接業務篩選僅總管；切換身分時清掉已選條件，避免其他人仍被舊篩選影響
+    if (!roleCan('opportunity.filter.sales') && appliedOpportunityQuery.sales) {
+        suppressOpportunityCommit = true;
+        resetOpportunitySelect('[data-opp-sales-filter]');
+        suppressOpportunityCommit = false;
+        appliedOpportunityQuery.sales = '';
+        appliedOpportunityQuery.salesLabel = '';
+    }
+
     document.querySelectorAll('[data-nav-path]').forEach((element) => {
         const allowed = roleHasNav(element.dataset.navPath);
         element.hidden = !allowed;
@@ -847,14 +852,6 @@ document.querySelectorAll('[data-role-switch]').forEach((button) => {
     button.addEventListener('click', () => {
         applyPreviewRole(button.dataset.roleSwitch);
     });
-});
-
-document.querySelector('[data-role-mode-badge]')?.addEventListener('dblclick', (event) => {
-    event.preventDefault();
-    const next = getRolePreviewMode() === 'full' ? 'simple' : 'full';
-    setRolePreviewMode(next);
-    const role = getPreviewRole();
-    applyPreviewRole(next === 'simple' && role === 'sysadmin' ? 'admin' : role);
 });
 
 function previewSysadmin(adminId, options = {}) {
@@ -1135,15 +1132,13 @@ function bindFormSelect(select) {
 
     menu.addEventListener('click', (event) => {
         event.stopPropagation();
-    });
-
-    menu.querySelectorAll('[data-form-select-option]').forEach((option) => {
-        option.addEventListener('click', (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            setFormSelectValue(select, option);
-            closeFormSelects();
-        });
+        const option = event.target.closest('[data-form-select-option]');
+        if (!option || !menu.contains(option)) {
+            return;
+        }
+        event.preventDefault();
+        setFormSelectValue(select, option);
+        closeFormSelects();
     });
 }
 
@@ -1223,6 +1218,12 @@ if (addProductBtn && productRows && productRowTemplate) {
 }
 
 bindFormSelects();
+
+import('./opportunity-product-catalog.js').then((mod) => {
+    if (typeof mod.syncOpportunityProductSelects === 'function') {
+        mod.syncOpportunityProductSelects(document);
+    }
+}).catch(() => {});
 
 /* ---------- 資源目錄：產品公告 / 行銷資源（分類、搜尋、分頁、下載回饋） ---------- */
 function showAppToast(message, tone = 'default') {
@@ -1704,6 +1705,7 @@ import('./download-admin.js');
 import('./partner-list.js');
 import('./org-relations.js');
 import('./admin-list.js');
+import('./opportunity-products-admin.js');
 import('./catalog-admin.js');
 import('./training-admin.js');
 

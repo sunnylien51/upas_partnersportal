@@ -51,7 +51,7 @@ return [
             'label' => '總管理者',
             'identity' => 'admin',
             'partnerId' => '',
-            'nav' => ['/', '/opportunities', '/products', '/training', '/marketing', '/support', '/profile', '/admins'],
+            'nav' => ['/', '/opportunities', '/products', '/training', '/marketing', '/support', '/profile', '/admins', '/admins/products'],
             'can' => [
                 'opportunity.view',
                 'opportunity.create',
@@ -59,8 +59,11 @@ return [
                 'opportunity.status.edit',
                 'opportunity.actions',
                 'opportunity.close',
-                'opportunity.review',
+                'opportunity.delete',
+                'opportunity.filter.sales',
+                // 總管可看不可裁；核決改由審核鏈成員
                 'opportunity.notify',
+                'opportunity.product.manage',
                 'product.manage',
                 'marketing.manage',
                 'training.manage',
@@ -75,13 +78,14 @@ return [
             'label' => '系統管理員',
             'identity' => 'sysadmin',
             'partnerId' => '',
-            'nav' => ['/', '/opportunities', '/products', '/training', '/marketing', '/support'],
+            'nav' => ['/', '/opportunities', '/products', '/training', '/marketing', '/support', '/admins/products'],
             'can' => [
                 'opportunity.view',
                 'opportunity.create',
                 'opportunity.export',
                 'opportunity.actions',
                 'opportunity.notify',
+                'opportunity.product.manage',
                 'product.manage',
                 'marketing.manage',
                 'training.manage',
@@ -100,6 +104,7 @@ return [
                 'opportunity.create',
                 'opportunity.export',
                 'opportunity.actions',
+                'opportunity.review',
                 'support.create',
             ],
         ],
@@ -113,6 +118,7 @@ return [
                 'opportunity.create',
                 'opportunity.export',
                 'opportunity.actions',
+                'opportunity.review',
                 'support.create',
             ],
         ],
@@ -126,6 +132,7 @@ return [
                 'opportunity.create',
                 'opportunity.export',
                 'opportunity.actions',
+                'opportunity.review',
                 'support.create',
             ],
         ],
@@ -146,6 +153,33 @@ return [
             'label' => '海外經銷商',
             'identity' => 'dealer_overseas',
             'partnerId' => 'P251106001',
+            'nav' => ['/', '/opportunities', '/products', '/training', '/marketing', '/support'],
+            'can' => [
+                'opportunity.view',
+                'opportunity.create',
+                'opportunity.export',
+                'opportunity.actions',
+                'support.create',
+            ],
+        ],
+        // 代理商：權限比照經銷（可見範圍／操作相同；不設會員等級）
+        'agent_tw' => [
+            'label' => '台灣代理商',
+            'identity' => 'agent_tw',
+            'partnerId' => 'P260312002',
+            'nav' => ['/', '/opportunities', '/products', '/training', '/marketing', '/support'],
+            'can' => [
+                'opportunity.view',
+                'opportunity.create',
+                'opportunity.export',
+                'opportunity.actions',
+                'support.create',
+            ],
+        ],
+        'agent_overseas' => [
+            'label' => '海外代理商',
+            'identity' => 'agent_overseas',
+            'partnerId' => 'P251106002',
             'nav' => ['/', '/opportunities', '/products', '/training', '/marketing', '/support'],
             'can' => [
                 'opportunity.view',
@@ -190,6 +224,7 @@ return [
         ['label' => '教育訓練中心', 'path' => '/training', 'icon' => 'graduation-cap'],
         ['label' => '行銷資源中心', 'path' => '/marketing', 'icon' => 'megaphone'],
         ['label' => '技術支援中心', 'path' => '/support', 'icon' => 'headset'],
+        ['label' => '專案產品', 'path' => '/admins/products', 'icon' => 'boxes'],
         ['label' => '夥伴管理', 'path' => '/profile', 'icon' => 'id-card'],
         ['label' => '系統管理', 'path' => '/admins', 'icon' => 'shield'],
     ],
@@ -286,6 +321,10 @@ return [
             ['label' => '系統管理', 'path' => '/admins'],
             ['label' => '編輯帳號', 'attr' => 'data-admin-crumb'],
         ],
+        'admins/products' => [
+            ['label' => '系統管理', 'path' => '/admins'],
+            ['label' => '專案產品'],
+        ],
     ],
     'opportunityStats' => [
         ['label' => '進行中商機', 'count' => 12, 'tone' => 'default'],
@@ -300,6 +339,7 @@ return [
         ['value' => 'renewing', 'label' => '續期審核中', 'icon' => 'refresh-cw'],
         ['value' => 'renewal_rejected', 'label' => '續期退回補件', 'icon' => 'file-warning'],
         ['value' => 'rejected', 'label' => '退回補件', 'icon' => 'file-warning'],
+        ['value' => 'not_passed', 'label' => '未通過', 'icon' => 'x-circle'],
         ['value' => 'expiring', 'label' => '即將到期', 'icon' => 'alert-circle'],
         ['value' => 'expired', 'label' => '已到期', 'icon' => 'circle-x'],
         ['value' => 'cancelled', 'label' => '已取消', 'icon' => 'ban'],
@@ -333,6 +373,7 @@ return [
                 ['value' => 'renewing', 'label' => '續期審核中'],
                 ['value' => 'renewal_rejected', 'label' => '續期退回補件'],
                 ['value' => 'rejected', 'label' => '退回補件'],
+                ['value' => 'not_passed', 'label' => '未通過'],
                 ['value' => 'expiring', 'label' => '即將到期'],
                 ['value' => 'expired', 'label' => '已到期'],
                 ['value' => 'cancelled', 'label' => '已取消'],
@@ -342,6 +383,19 @@ return [
         ],
     ],
     'opportunities' => [
+        [
+            'id' => 'T260728009',
+            'customer' => 'I 電商',
+            'amount' => '$310,000',
+            'amountValue' => 310000,
+            'status' => 'not_passed',
+            'dealer' => 'tw',
+            'protection' => '-',
+            'booking_code' => '',
+            'created_by' => 'P260312001',
+            'oem_sales_id' => 'P260101001',
+            'created_at' => '2026/07/25 11:20',
+        ],
         [
             'id' => 'N260728008',
             'customer' => '遠雄H零售生活事業股份有限公司',
@@ -391,7 +445,7 @@ return [
             'created_at' => '2026/07/18 14:20',
         ],
         [
-            'id' => 'N260728004',
+            'id' => 'T260728004',
             'customer' => 'B 科技',
             'amount' => '$80,000',
             'amountValue' => 80000,
@@ -452,7 +506,7 @@ return [
         ],
     ],
     'opportunityPagination' => [
-        'summary' => 'Showing 1-9 of 9 results',
+        'summary' => 'Showing 1-10 of 10 results',
         'pages' => [1],
         'current' => 1,
     ],
@@ -746,7 +800,7 @@ HTML,
                     'title' => '商機報備怎麼走',
                     'body' => <<<'HTML'
 <p>從填寫註冊到保護期生效，掌握每個關卡要準備的資料，減少退回補件。</p>
-<p>商機需先完成報備並通過審核，才會進入保護期。資料愈完整，審核愈快；Key Man、時程與產品組合是最常被退回的欄位。</p>
+<p>商機需先完成報備並通過審核，才會進入保護期。資料愈完整，審核愈快；其他關係人資訊、時程與產品組合是最常被退回的欄位。</p>
 <h2>標準路徑</h2>
 <ol>
 <li><strong>填寫註冊：</strong>選擇商機來源、客戶資料、產品與數量級距，並附上需求說明。</li>
@@ -870,7 +924,7 @@ HTML,
 <ol>
 <li><strong>現況盤點：</strong>清單在哪、多久更新、由誰維護。</li>
 <li><strong>痛點：</strong>衝突、找不到人、稽核抽問時交不出資料。</li>
-<li><strong>決策鏈：</strong>承辦人與 Key Man 是否同一人，誰能拍板。</li>
+<li><strong>決策鏈：</strong>承辦人與其他關係人是否同一人，誰能拍板。</li>
 <li><strong>時程：</strong>POC、決策、交貨與上線的大致月份。</li>
 </ol>
 <p>這四項正好對應商機註冊欄位。訪談當下記下來，可減少退回補件。</p>
@@ -962,26 +1016,40 @@ HTML,
         ['value' => 'repeat', 'label' => '多次接洽(未成交)'],
         ['value' => 'other', 'label' => '其他'],
     ],
-    'opportunityProducts' => [
-        'ARPScanner IP/MAC 管理系統',
-        'ADvantage AD 進階管理模組',
-        'IPLocator IP 地址解析模組',
-        'SIM 安全整合管理模組',
-        'PM 補丁管理模組',
-        'DM 設備管理模組',
-        'ROM 遠程運維模組',
-        'IDChecker 身分驗證模組',
-        'GAM 訪客管理模組',
-        'GPO 檢測模組＆修補',
-        'VANS 弱點修補模組',
-        'SCP 系统中樞平台模組',
-        'DAM 設備鑑別模組',
-        'MDM 行動裝置管理模組',
-        'IPAF IP 申請電子表單',
-        'DHCP Server 整合功能',
-        'VPN 接入管理模組',
-        '其他',
-    ],
+    // 商機「專案產品」清單：由系統管理／總管維護；status=disabled 不下拉顯示
+    'opportunityProducts' => (static function () {
+        $names = [
+            'ARPScanner IP/MAC 管理系統',
+            'ADvantage AD 進階管理模組',
+            'IPLocator IP 地址解析模組',
+            'SIM 安全整合管理模組',
+            'PM 補丁管理模組',
+            'DM 設備管理模組',
+            'ROM 遠程運維模組',
+            'IDChecker 身分驗證模組',
+            'GAM 訪客管理模組',
+            'GPO 檢測模組＆修補',
+            'VANS 弱點修補模組',
+            'SCP 系统中樞平台模組',
+            'DAM 設備鑑別模組',
+            'MDM 行動裝置管理模組',
+            'IPAF IP 申請電子表單',
+            'DHCP Server 整合功能',
+            'VPN 接入管理模組',
+            '其他',
+        ];
+
+        $items = [];
+        foreach ($names as $index => $name) {
+            $items[] = [
+                'id' => sprintf('oprod-%02d', $index + 1),
+                'name' => $name,
+                'status' => 'active',
+            ];
+        }
+
+        return $items;
+    })(),
     'opportunityUnitRanges' => [
         '50-300U',
         '301-2000U',
@@ -1007,9 +1075,9 @@ HTML,
         ['name' => 'contact_email', 'label' => '客戶主要聯絡人信箱', 'placeholder' => 'name@customer.com', 'type' => 'email'],
     ],
     'opportunityKeyManFields' => [
-        ['name' => 'keyman_name', 'label' => 'Key Man', 'placeholder' => '請填寫 Key Man 名稱', 'type' => 'text'],
-        ['name' => 'keyman_phone', 'label' => 'Key Man 聯絡電話', 'placeholder' => '請輸入電話或分機', 'type' => 'tel'],
-        ['name' => 'keyman_email', 'label' => 'Key Man 聯絡 Email', 'placeholder' => 'name@customer.com', 'type' => 'email'],
+        ['name' => 'keyman_name', 'label' => '其他關係人資訊(經銷商/重要Key Man...etc)', 'placeholder' => '請填寫其他關係人資訊', 'type' => 'text'],
+        ['name' => 'keyman_phone', 'label' => '其他關係人聯絡電話', 'placeholder' => '請輸入電話或分機', 'type' => 'tel'],
+        ['name' => 'keyman_email', 'label' => '其他關係人email', 'placeholder' => 'name@customer.com', 'type' => 'email'],
     ],
     'opportunityReviewResults' => [
         ['value' => 'approved', 'label' => '審核通過', 'status' => 'approved', 'statusLabel' => '已核准', 'allowResubmit' => false],
@@ -1051,6 +1119,39 @@ HTML,
             'protection' => '2026-09-30',
             'created_by' => 'P260312001',
             'oem_sales_id' => 'P260101001',
+            // 示範：鏈上結果一致（皆通過）→ 總表顯示「已核准」
+            'reviews' => [
+                [
+                    'reviewer_id' => 'P260101001',
+                    'reviewer_name' => '林佳穎',
+                    'role' => 'sales',
+                    'result' => 'approved',
+                    'resultLabel' => '審核通過',
+                    'status' => 'approved',
+                    'note' => '資料齊全，已核准並指派原廠業務。',
+                    'reviewedAt' => '2026/07/19 10:05',
+                ],
+                [
+                    'reviewer_id' => 'P260100001',
+                    'reviewer_name' => '王經理',
+                    'role' => 'manager',
+                    'result' => 'approved',
+                    'resultLabel' => '審核通過',
+                    'status' => 'approved',
+                    'note' => '',
+                    'reviewedAt' => '2026/07/19 10:40',
+                ],
+                [
+                    'reviewer_id' => 'P260099001',
+                    'reviewer_name' => '李高階',
+                    'role' => 'director',
+                    'result' => 'approved',
+                    'resultLabel' => '審核通過',
+                    'status' => 'approved',
+                    'note' => '',
+                    'reviewedAt' => '2026/07/19 11:15',
+                ],
+            ],
             'review' => [
                 'result' => 'approved',
                 'resultLabel' => '審核通過',
@@ -1085,8 +1186,9 @@ HTML,
                 ],
             ],
         ],
-        'N260728004' => [
-            'id' => 'N260728004',
+        // 審核中示範：暫存追蹤號 T…，正式 Booking code 待鏈上全員通過後才產
+        'T260728004' => [
+            'id' => 'T260728004',
             'status' => 'reviewing',
             'statusLabel' => '審核中',
             'title' => 'B 科技 | 網路設備盤點與存取控管案',
@@ -1100,21 +1202,45 @@ HTML,
             'product_line' => 'IP/MAC、GAM 訪客管理',
             'requirement' => '客戶希望盤點跨據點設備，並評估導入網路存取控管；目前已完成初步需求訪談。',
             'attachment' => ['name' => '客戶需求規格書.pdf', 'url' => '#'],
-            'booking_code' => 'N260728004',
+            'booking_code' => '',
             'dealer' => 'oem',
             'protection' => '-',
             'created_by' => 'P260101001',
             'oem_sales_id' => 'P260101001',
+            // 審核鏈：業務 → 主管 → 高階（送出時依 manager_id 展開）
+            'review_chain' => [
+                [
+                    'partner_id' => 'P260101001',
+                    'role' => 'oem_sales',
+                    'name' => '林佳穎',
+                    'email' => 'chiaying.lin@upas.com.tw',
+                ],
+                [
+                    'partner_id' => 'P260100001',
+                    'role' => 'oem_manager',
+                    'name' => '王經理',
+                    'email' => 'manager.wang@upas.com.tw',
+                ],
+                [
+                    'partner_id' => 'P260099001',
+                    'role' => 'oem_director',
+                    'name' => '李高階',
+                    'email' => 'director.li@upas.com.tw',
+                ],
+            ],
+            'reviews' => [],
             'review' => null,
             'form' => [
                 'source' => 'oem',
                 'oem_sales' => '林佳穎',
+                'oem_sales_id' => 'P260101001',
                 'customer_relation' => 'repeat',
                 'competitors' => '客戶同時評估其他網路存取控管方案',
                 'products' => ['IPLocator IP位址解析模組', 'MACManager MAC位址管理系統'],
                 'units' => ['500-999', '0-499'],
                 'fields' => [
                     'oem_sales' => '林佳穎',
+                    'oem_sales_id' => 'P260101001',
                     'customer_company' => 'B 科技',
                     'customer_address' => '新北市板橋區',
                     'contact_name' => '李承辦',
@@ -1219,13 +1345,46 @@ HTML,
             'protection' => '-',
             'created_by' => 'P260118001',
             'oem_sales_id' => 'P260101001',
+            // 示範：鏈上結果一致（皆退回補件）→ 總表顯示「退回補件」
+            'reviews' => [
+                [
+                    'reviewer_id' => 'P260101001',
+                    'reviewer_name' => '林佳穎',
+                    'role' => 'sales',
+                    'result' => 'insufficient',
+                    'resultLabel' => '資料不足，請補充',
+                    'status' => 'rejected',
+                    'note' => '請補充其他關係人聯絡資訊與預計 POC 時程。',
+                    'reviewedAt' => '2026/07/11 09:20',
+                ],
+                [
+                    'reviewer_id' => 'P260100001',
+                    'reviewer_name' => '王經理',
+                    'role' => 'manager',
+                    'result' => 'need_confirm',
+                    'resultLabel' => '商機資訊需確認',
+                    'status' => 'rejected',
+                    'note' => '客戶需求說明偏簡略，請補件後再審。',
+                    'reviewedAt' => '2026/07/11 10:05',
+                ],
+                [
+                    'reviewer_id' => 'P260099001',
+                    'reviewer_name' => '李高階',
+                    'role' => 'director',
+                    'result' => 'insufficient',
+                    'resultLabel' => '資料不足，請補充',
+                    'status' => 'rejected',
+                    'note' => '',
+                    'reviewedAt' => '2026/07/11 11:40',
+                ],
+            ],
             'review' => [
                 'result' => 'insufficient',
                 'resultLabel' => '資料不足，請補充',
                 'sales' => 'P260101001',
                 'salesLabel' => '林佳穎',
                 'bookingCode' => 'N260728002',
-                'note' => '請補充 Key Man 聯絡資訊與預計 POC 時程。',
+                'note' => '請補充其他關係人聯絡資訊與預計 POC 時程。',
                 'reviewedAt' => '2026/07/11 09:20',
             ],
             'form' => [
@@ -1449,6 +1608,39 @@ HTML,
             'protection' => '-',
             'created_by' => 'P250920001',
             'oem_sales_id' => 'P260104001',
+            // 示範：鏈上結果一致（皆已失效）→ 總表顯示「已失效」
+            'reviews' => [
+                [
+                    'reviewer_id' => 'P260104001',
+                    'reviewer_name' => 'James Cole',
+                    'role' => 'sales',
+                    'result' => 'duplicate',
+                    'resultLabel' => '已有相同／重複商機',
+                    'status' => 'invalid',
+                    'note' => '與既有報備案件重複，本案改為已失效。',
+                    'reviewedAt' => '2026/07/06 09:45',
+                ],
+                [
+                    'reviewer_id' => 'P260100001',
+                    'reviewer_name' => '王經理',
+                    'role' => 'manager',
+                    'result' => 'duplicate',
+                    'resultLabel' => '已有相同／重複商機',
+                    'status' => 'invalid',
+                    'note' => '確認為重複報備。',
+                    'reviewedAt' => '2026/07/06 10:20',
+                ],
+                [
+                    'reviewer_id' => 'P260099001',
+                    'reviewer_name' => '李高階',
+                    'role' => 'director',
+                    'result' => 'no_demand',
+                    'resultLabel' => '商機已失效／暫無需求',
+                    'status' => 'invalid',
+                    'note' => '',
+                    'reviewedAt' => '2026/07/06 11:00',
+                ],
+            ],
             'review' => [
                 'result' => 'duplicate',
                 'resultLabel' => '已有相同／重複商機',
@@ -1485,6 +1677,120 @@ HTML,
                     'name' => '報備資料.pdf',
                     'size' => 163840,
                     'sizeLabel' => '160.0 KB',
+                    'type' => 'application/pdf',
+                    'url' => '#',
+                ],
+            ],
+        ],
+        'T260728009' => [
+            'id' => 'T260728009',
+            'status' => 'not_passed',
+            'statusLabel' => '未通過',
+            'title' => 'I 電商 | 倉儲網路盤點評估案',
+            'dealerName' => '台灣 XX 科技',
+            'submittedAt' => '2026/07/25 11:20',
+            'customer_company' => 'I 電商',
+            'tax_id' => '77889900',
+            'amount' => 'NT$ 310,000',
+            'amountValue' => 310000,
+            'close_date' => '2026 / 11 / 15',
+            'product_line' => 'ARPScanner、MACManager',
+            'requirement' => '示範：鏈上審核結果不一致（退回補件 vs 已失效）→ 總表顯示「未通過」。',
+            'attachment' => ['name' => '初步需求.pdf', 'url' => '#'],
+            'booking_code' => '',
+            'dealer' => 'tw',
+            'protection' => '-',
+            'created_by' => 'P260312001',
+            'oem_sales_id' => 'P260101001',
+            // 示範：鏈上結果不一致 → 總表「未通過」；未產正式編號
+            'review_chain' => [
+                [
+                    'partner_id' => 'P260101001',
+                    'role' => 'oem_sales',
+                    'name' => '林佳穎',
+                    'email' => 'chiaying.lin@upas.com.tw',
+                ],
+                [
+                    'partner_id' => 'P260100001',
+                    'role' => 'oem_manager',
+                    'name' => '王經理',
+                    'email' => 'manager.wang@upas.com.tw',
+                ],
+                [
+                    'partner_id' => 'P260099001',
+                    'role' => 'oem_director',
+                    'name' => '李高階',
+                    'email' => 'director.li@upas.com.tw',
+                ],
+            ],
+            'reviews' => [
+                [
+                    'reviewer_id' => 'P260101001',
+                    'reviewer_name' => '林佳穎',
+                    'role' => 'sales',
+                    'result' => 'insufficient',
+                    'resultLabel' => '資料不足，請補充',
+                    'status' => 'rejected',
+                    'note' => '請補充倉儲據點清單與 POC 時程。',
+                    'reviewedAt' => '2026/07/26 09:10',
+                ],
+                [
+                    'reviewer_id' => 'P260100001',
+                    'reviewer_name' => '王經理',
+                    'role' => 'manager',
+                    'result' => 'need_confirm',
+                    'resultLabel' => '商機資訊需確認',
+                    'status' => 'rejected',
+                    'note' => '客戶關係與需求範圍需再確認。',
+                    'reviewedAt' => '2026/07/26 10:30',
+                ],
+                [
+                    'reviewer_id' => 'P260099001',
+                    'reviewer_name' => '李高階',
+                    'role' => 'director',
+                    'result' => 'no_demand',
+                    'resultLabel' => '商機已失效／暫無需求',
+                    'status' => 'invalid',
+                    'note' => '評估後認定暫無需求，建議結為已失效。',
+                    'reviewedAt' => '2026/07/26 14:00',
+                ],
+            ],
+            'review' => [
+                'result' => '',
+                'resultLabel' => '未通過',
+                'sales' => 'P260101001',
+                'salesLabel' => '林佳穎',
+                'bookingCode' => '',
+                'note' => '鏈上審核結果不一致，彙總為未通過。',
+                'reviewedAt' => '2026/07/26 14:00',
+            ],
+            'form' => [
+                'source' => 'self',
+                'oem_sales' => '林佳穎',
+                'customer_relation' => 'first',
+                'competitors' => '',
+                'products' => ['ARPScanner IP管理系統', 'MACManager MAC位址管理系統'],
+                'units' => ['500-999', '0-499'],
+                'fields' => [
+                    'oem_sales' => '林佳穎',
+                    'customer_company' => 'I 電商',
+                    'customer_address' => '新北市汐止區',
+                    'contact_name' => '何經理',
+                    'contact_title' => '資訊部',
+                    'contact_phone' => '02-2641-8800',
+                    'contact_email' => 'ho@i-ecommerce.com',
+                    'keyman_name' => '邱副總',
+                    'keyman_phone' => '02-2641-8811',
+                    'keyman_email' => 'chiu@i-ecommerce.com',
+                    'poc_date' => '2026-08-20',
+                    'decision_date' => '2026-11-15',
+                    'delivery_date' => '2026-12-01',
+                    'complete_date' => '2026-12-31',
+                ],
+                'attachment' => [
+                    'name' => '初步需求.pdf',
+                    'size' => 102400,
+                    'sizeLabel' => '100.0 KB',
                     'type' => 'application/pdf',
                     'url' => '#',
                 ],
@@ -1755,19 +2061,22 @@ HTML,
         ['value' => 'oem_sales', 'label' => '原廠業務'],
         ['value' => 'dealer_tw', 'label' => '國內經銷商'],
         ['value' => 'dealer_overseas', 'label' => '海外經銷商'],
+        ['value' => 'agent_tw', 'label' => '台灣代理商'],
+        ['value' => 'agent_overseas', 'label' => '海外代理商'],
     ],
     // 列表篩選（原廠含高階主管＋業務主管＋業務）
     'partnerIdentityFilters' => [
         ['value' => 'oem', 'label' => '原廠業務', 'identities' => ['oem_director', 'oem_manager', 'oem_sales']],
         ['value' => 'dealer_overseas', 'label' => '海外經銷商', 'identities' => ['dealer_overseas']],
         ['value' => 'dealer_tw', 'label' => '國內經銷商', 'identities' => ['dealer_tw']],
+        ['value' => 'agent_tw', 'label' => '台灣代理商', 'identities' => ['agent_tw']],
+        ['value' => 'agent_overseas', 'label' => '海外代理商', 'identities' => ['agent_overseas']],
     ],
-    // 僅經銷身分權限使用；只做標示，不影響商機可見範圍
+    // 經銷等級標示（已移除鑽石；代理商不設等級）；不影響商機可見範圍
     'partnerLevels' => [
         ['value' => 'standard', 'label' => '一般'],
         ['value' => 'gold', 'label' => '黃金'],
         ['value' => 'platinum', 'label' => '白金'],
-        ['value' => 'diamond', 'label' => '鑽石'],
     ],
     'systemAdminStatuses' => [
         ['value' => 'active', 'label' => '啟用'],
@@ -1938,7 +2247,7 @@ HTML,
         [
             'id' => 'P250920001',
             'identity' => 'dealer_overseas',
-            'level' => 'diamond',
+            'level' => 'platinum',
             'oem_sales' => 'James Cole',
             'assigned_sales_id' => 'P260104001',
             'manager_id' => '',
@@ -1951,6 +2260,40 @@ HTML,
             'job_title' => 'Account Director / APAC Desk',
             'status' => 'approved',
             'applied_at' => '2025-09-20',
+        ],
+        [
+            'id' => 'P260312002',
+            'identity' => 'agent_tw',
+            'level' => '',
+            'oem_sales' => '林佳穎',
+            'assigned_sales_id' => 'P260101001',
+            'manager_id' => '',
+            'company' => '台灣安聯代理股份有限公司',
+            'tax_id' => '24567901',
+            'country' => 'tw',
+            'name' => '陳代明',
+            'email' => 'daiming.chen@twagent.com.tw',
+            'phone' => '02-2345-8800',
+            'job_title' => '通路經理',
+            'status' => 'approved',
+            'applied_at' => '2026-04-18',
+        ],
+        [
+            'id' => 'P251106002',
+            'identity' => 'agent_overseas',
+            'level' => '',
+            'oem_sales' => '吳佩珊',
+            'assigned_sales_id' => 'P260102001',
+            'manager_id' => '',
+            'company' => 'Asia Channel Agent Ltd.',
+            'tax_id' => '58123456',
+            'country' => 'hk',
+            'name' => 'Wong Mei Ling',
+            'email' => 'meiling.wong@asiachannel.hk',
+            'phone' => '+852-3123-8800',
+            'job_title' => 'Channel Manager',
+            'status' => 'approved',
+            'applied_at' => '2025-11-06',
         ],
         [
             'id' => 'P260510001',
@@ -2106,8 +2449,27 @@ HTML,
             return $current === '' ? 'active' : '';
         }
 
-        return ($current === $target || str_starts_with($current . '/', $target . '/'))
-            ? 'active'
-            : '';
+        $matches = static function (string $currentPath, string $navPath): bool {
+            return $currentPath === $navPath || str_starts_with($currentPath . '/', $navPath . '/');
+        };
+
+        if (!$matches($current, $target)) {
+            return '';
+        }
+
+        // 側邊另有更長、更精準的選單路徑時，不要讓父層一併亮起
+        // （例如 /admins/products 不應同時亮 /admins）
+        foreach ($page->appNav ?? [] as $item) {
+            $navPath = trim((string) ($item['path'] ?? ''), '/');
+            if ($navPath === '' || $navPath === $target) {
+                continue;
+            }
+            if (strlen($navPath) > strlen($target) && $matches($current, $navPath)) {
+                return '';
+            }
+        }
+
+        return 'active';
     },
 ];
+

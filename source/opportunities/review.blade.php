@@ -5,7 +5,7 @@ title: 商機審核
 
 @php
     $catalog = $page->opportunityCatalog ?? [];
-    $sample = $catalog['N260728004'] ?? reset($catalog);
+    $sample = $catalog['T260728004'] ?? reset($catalog);
     $sampleForm = $sample['form'] ?? [];
     $sampleFields = $sampleForm['fields'] ?? [];
     $statusOptions = [];
@@ -24,6 +24,17 @@ title: 商機審核
 
     $sourceValue = $sampleForm['source'] ?? 'self';
     $relationValue = $sampleForm['customer_relation'] ?? '';
+
+    // 正式編號才顯示；審核中（T…／無 booking_code）標題與總表同為 —
+    $sampleBooking = trim((string) ($sample['booking_code'] ?? ''));
+    $sampleRawId = (string) ($sample['id'] ?? '');
+    if ($sampleBooking !== '' && preg_match('/^N/i', $sampleBooking)) {
+        $sampleDisplayId = $sampleBooking;
+    } elseif (preg_match('/^N/i', $sampleRawId)) {
+        $sampleDisplayId = $sampleRawId;
+    } else {
+        $sampleDisplayId = '—';
+    }
 @endphp
 
 @section('body')
@@ -42,7 +53,7 @@ title: 商機審核
             <div class="page-toolbar">
                 <div class="inline-flex items-center gap-3 min-w-0">
                     <h1 class="text-ch4 text-gray5 truncate">
-                        <span data-review-id>{{ $sample['id'] }}</span>
+                        <span data-review-id>{{ $sampleDisplayId }}</span>
                         <span class="text-gray3 font-normal">·</span>
                         <span data-review-title>{{ $sample['customer_company'] ?? $sample['title'] }}</span>
                     </h1>
@@ -325,15 +336,14 @@ title: 商機審核
                             @include('_components.review-result-summary', [
                                 'title' => '審核中',
                                 'titleBind' => 'data-review-summary-title',
-                                'resultBind' => 'data-review-done-result',
                                 'statusBind' => 'data-review-done-status',
                                 'salesBind' => 'data-review-done-sales',
-                                'noteBind' => 'data-review-done-note',
+                                'entriesBind' => 'data-review-done-entries',
                             ])
                         </div>
 
                         <p class="text-cb3 text-gray3" data-review-hint hidden>
-                            僅總管理者可操作。審核通過需指派承接業務；指派後該筆會出現在承接業務與其主管的帳號。
+                            審核鏈成員可同時填寫意見。全員通過後才產生正式編號；總管理者僅可檢視。
                         </p>
 
                         <div class="form-field" data-review-result-field hidden>

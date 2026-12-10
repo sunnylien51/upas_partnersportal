@@ -7,6 +7,8 @@ const IDENTITY_LABEL = {
     oem_sales: '原廠業務',
     dealer_tw: '國內經銷商',
     dealer_overseas: '海外經銷商',
+    agent_tw: '台灣代理商',
+    agent_overseas: '海外代理商',
 };
 
 function app() {

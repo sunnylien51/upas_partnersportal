@@ -246,14 +246,15 @@
     width: 100%;
     column-gap: 6px;
     align-items: center;
+    /* 建立時間 → 客戶 → 報備者／身份 → 承接業務 → 狀態 → 編號 → 保護到期日 → 動作 */
     grid-template-columns:
-      6rem
+      9.25rem
       minmax(8rem, 1fr)
       11.25rem
       5.75rem
       6.75rem
       6rem
-      9.25rem
+      6rem
       4.75rem;
   }
 
@@ -521,9 +522,11 @@
 
   .status-trigger.status-rejected,
   .status-trigger.status-renewal_rejected,
+  .status-trigger.status-not_passed,
   .status-trigger.status-expired,
   .status-option.status-rejected,
   .status-option.status-renewal_rejected,
+  .status-option.status-not_passed,
   .status-option.status-expired {
     @apply text-red;
   }
@@ -690,6 +693,14 @@
 
   .category-manager-row.is-untranslated .form-input {
     @apply bg-bg2;
+  }
+
+  .category-manager-row.is-disabled {
+    @apply bg-bg2;
+  }
+
+  .category-manager-row.is-disabled .form-input {
+    @apply text-gray4;
   }
 
   /* ---------- 語系編輯切換 ---------- */
@@ -1117,6 +1128,35 @@
     @apply flex w-full items-start gap-3;
   }
 
+  .review-result-entries-wrap {
+    @apply self-stretch flex flex-col gap-2 pt-3 mt-2 border-t border-gray1;
+  }
+
+  .review-result-entries {
+    @apply self-stretch flex flex-col;
+  }
+
+  /* 各人審核：用分隔線分段，避免內層小卡堆疊難掃 */
+  .review-result-entry {
+    @apply self-stretch flex flex-col gap-1 py-3;
+  }
+
+  .review-result-entry + .review-result-entry {
+    @apply border-t border-gray1;
+  }
+
+  .review-result-entry-role {
+    @apply text-[12px] font-medium tracking-[0.04em] text-gray3;
+  }
+
+  .review-result-entry-result {
+    @apply text-cb3 text-gray5;
+  }
+
+  .review-result-entry-note {
+    @apply text-[12px] font-medium tracking-[0.04em] leading-5 text-gray3 whitespace-pre-wrap;
+  }
+
   .form-stepper {
     @apply self-stretch inline-flex items-center justify-center gap-3 py-1;
   }
@@ -1168,7 +1208,8 @@
   }
 
   .status-pill.status-rejected,
-  .status-pill.status-renewal_rejected {
+  .status-pill.status-renewal_rejected,
+  .status-pill.status-not_passed {
     @apply text-red;
   }
 

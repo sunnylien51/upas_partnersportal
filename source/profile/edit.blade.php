@@ -432,7 +432,7 @@ title: 編輯夥伴資料
                                 </div>
                             </div>
                             <p class="text-cb3 text-gray3">
-                                身分權限、等級與綁定由內部指定，核准後仍可再改。狀態改為已核准時，請補齊對應必填欄位。若要重設密碼，請填寫新密碼與確認新密碼。
+                                身分權限與綁定由內部指定，核准後仍可再改（經銷才需選等級）。狀態改為已核准時，請補齊對應必填欄位。若要重設密碼，請填寫新密碼與確認新密碼。
                             </p>
                             <div class="self-stretch inline-flex flex-col gap-2 pt-1">
                                 <button type="submit" class="btn-primary w-full h-11" data-requires="profile.manage">儲存變更</button>

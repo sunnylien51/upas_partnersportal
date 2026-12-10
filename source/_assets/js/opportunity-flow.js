@@ -1,11 +1,13 @@
 /* ---------- 商機中心：暫存／送出／審核／列表動作 ---------- */
 
 import { downloadXlsx } from './xlsx-download.js';
+import { syncOpportunityProductSelects } from './opportunity-product-catalog.js';
 
 const app = () => window.upasApp || {};
 
 const OPPORTUNITY_DRAFTS_KEY = 'upas-opportunity-drafts';
 const OPPORTUNITY_STORE_KEY = 'upas-opportunity-store';
+const OPPORTUNITY_DELETED_KEY = 'upas-opportunity-deleted';
 
 const DEFAULT_STATUS_LABELS = {
     draft: '暫存',
@@ -14,6 +16,7 @@ const DEFAULT_STATUS_LABELS = {
     renewing: '續期審核中',
     renewal_rejected: '續期退回補件',
     rejected: '退回補件',
+    not_passed: '未通過',
     expiring: '即將到期',
     expired: '已到期',
     cancelled: '已取消',
@@ -28,11 +31,24 @@ const DEFAULT_STATUS_ICONS = {
     renewing: 'refresh-cw',
     renewal_rejected: 'file-warning',
     rejected: 'file-warning',
+    not_passed: 'x-circle',
     expiring: 'alert-circle',
     expired: 'circle-x',
     cancelled: 'ban',
     completed: 'circle-check',
     invalid: 'circle-off',
+};
+
+/** 審核選項 → 商機狀態（與 config opportunityReviewResults 對齊） */
+const REVIEW_RESULT_STATUS = {
+    approved: 'approved',
+    insufficient: 'rejected',
+    need_confirm: 'rejected',
+    duplicate: 'invalid',
+    not_eligible: 'invalid',
+    no_demand: 'invalid',
+    rejected: 'invalid',
+    other: 'rejected',
 };
 
 const DEFAULT_DEALER_LABELS = {
@@ -252,6 +268,46 @@ function removeOpportunityDraft(id) {
     writeOpportunityDrafts(drafts);
 }
 
+function readDeletedOpportunityIds() {
+    try {
+        const raw = localStorage.getItem(OPPORTUNITY_DELETED_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(parsed) ? parsed.map((id) => String(id)) : []);
+    } catch (error) {
+        return new Set();
+    }
+}
+
+function writeDeletedOpportunityIds(ids) {
+    localStorage.setItem(OPPORTUNITY_DELETED_KEY, JSON.stringify([...ids]));
+}
+
+function isOpportunityDeleted(id) {
+    return Boolean(id) && readDeletedOpportunityIds().has(String(id));
+}
+
+/** 總管刪除商機：草稿走 draft store；正式／種子列記入 deleted 清單並自 store 移除 */
+function removeOpportunityRecord(id) {
+    const key = String(id || '').trim();
+    if (!key) {
+        return;
+    }
+
+    removeOpportunityDraft(key);
+
+    const store = readOpportunityStore();
+    Object.keys(store).forEach((storedId) => {
+        if (storedId === key || store[storedId]?.replacedBy === key) {
+            delete store[storedId];
+        }
+    });
+    writeOpportunityStore(store);
+
+    const deleted = readDeletedOpportunityIds();
+    deleted.add(key);
+    writeDeletedOpportunityIds(deleted);
+}
+
 /** 商機編號共用：開頭字母 + YYMMDD */
 function opportunityIdDatePrefix(letter, date = new Date()) {
     const y = String(date.getFullYear()).slice(-2);
@@ -287,11 +343,76 @@ function maxSequenceForPrefix(prefix, knownIds) {
     return max;
 }
 
-/** 商機編號：N + YYMMDD + 當日流水號(3位)，送出報備時產生 */
+/** 正式 Booking code：N + YYMMDD + 當日流水號(3位)；僅鏈上全員通過後產生 */
 function createOpportunityId(date = new Date()) {
     const prefix = opportunityIdDatePrefix('N', date);
     const next = maxSequenceForPrefix(prefix, collectKnownOpportunityIds()) + 1;
     return `${prefix}${String(next).padStart(3, '0')}`;
+}
+
+/** 送審追蹤號：T + YYMMDD + 流水；正式編號尚未產生前使用 */
+function createPendingOpportunityId(date = new Date()) {
+    const prefix = opportunityIdDatePrefix('T', date);
+    const next = maxSequenceForPrefix(prefix, collectKnownOpportunityIds()) + 1;
+    return `${prefix}${String(next).padStart(3, '0')}`;
+}
+
+function hasOfficialBookingCode(record) {
+    const code = String(record?.booking_code || '').trim();
+    return /^N\d+/i.test(code);
+}
+
+/** 總表「編號」：僅正式 Booking code（全員通過後）才顯示；審核中一律 — */
+function opportunityDisplayId(record) {
+    if (!record) {
+        return '—';
+    }
+    const status = getBaseOpportunityStatus(record) || record.status || '';
+    const id = String(record.id || '').trim();
+    if (status === 'draft' || /^D/i.test(id)) {
+        return id || '—';
+    }
+    // 審核中／未通過：尚未正式產碼，即使舊資料誤用 N… id 也不顯示
+    if (status === 'reviewing' || status === 'not_passed' || status === 'renewing') {
+        return '—';
+    }
+    if (hasOfficialBookingCode(record)) {
+        return String(record.booking_code).trim();
+    }
+    if (/^N\d+/i.test(id)) {
+        return id;
+    }
+    return '—';
+}
+
+/**
+ * 修正舊資料：審核中不應有 N…／booking_code。
+ * 若內部 id 已是 N…，改寫成 T… 追蹤號並清掉 booking_code。
+ */
+function normalizeReviewingIdentity(record) {
+    if (!record || record.status !== 'reviewing') {
+        return record;
+    }
+
+    const id = String(record.id || '').trim();
+    const hasBadCode = hasOfficialBookingCode(record) || /^N\d+/i.test(id);
+    if (!hasBadCode) {
+        if (record.booking_code) {
+            const cleared = { ...record, booking_code: '' };
+            upsertOpportunity(cleared);
+            return cleared;
+        }
+        return record;
+    }
+
+    const pendingId = /^T\d+/i.test(id) ? id : createPendingOpportunityId();
+    const next = {
+        ...record,
+        id: pendingId,
+        booking_code: '',
+    };
+    upsertOpportunity(next, { replaceId: id !== pendingId ? id : '' });
+    return getOpportunityById(pendingId) || next;
 }
 
 function opportunityIdSortValue(id) {
@@ -307,6 +428,26 @@ function opportunityIdSortValue(id) {
     return 0;
 }
 
+function opportunityCreatedSortValue(row) {
+    const text = row?.querySelector('[data-opp-created]')?.textContent?.trim() || '';
+    if (!text || text === '—' || text === '-') {
+        return 0;
+    }
+    // 支援 YYYY/MM/DD HH:mm、YYYY-MM-DD HH:mm 或僅日期
+    const match = text.match(/^(\d{4})[\/-](\d{2})[\/-](\d{2})(?:\s+(\d{2}):(\d{2}))?/);
+    if (match) {
+        return new Date(
+            Number(match[1]),
+            Number(match[2]) - 1,
+            Number(match[3]),
+            Number(match[4] || 0),
+            Number(match[5] || 0),
+        ).getTime();
+    }
+    const parsed = Date.parse(text);
+    return Number.isNaN(parsed) ? 0 : parsed;
+}
+
 function sortOpportunityListRows(list) {
     if (!list) {
         return;
@@ -315,6 +456,10 @@ function sortOpportunityListRows(list) {
     const empty = list.querySelector('[data-filter-empty]');
     const rows = [...list.querySelectorAll('[data-opp-row]')];
     rows.sort((a, b) => {
+        const byTime = opportunityCreatedSortValue(b) - opportunityCreatedSortValue(a);
+        if (byTime !== 0) {
+            return byTime;
+        }
         const byId = opportunityIdSortValue(b.dataset.oppId) - opportunityIdSortValue(a.dataset.oppId);
         if (byId !== 0) {
             return byId;
@@ -445,8 +590,8 @@ function opportunityReporterIdentity(record) {
     }
 
     const level = String(partner.level || '').trim();
-    const isDealer = identity === 'dealer_tw' || identity === 'dealer_overseas';
-    const levelLabel = partner.status === 'approved' && isDealer && level
+    const needsLevel = identity === 'dealer_tw' || identity === 'dealer_overseas';
+    const levelLabel = partner.status === 'approved' && needsLevel && level
         ? String(meta.levelLabels?.[level] || level).trim()
         : '';
     return levelLabel ? `${identityLabel}/${levelLabel}` : identityLabel;
@@ -508,9 +653,13 @@ function opportunitySalesName(record) {
     return record.status === 'draft' ? '' : UNASSIGNED_SALES_LABEL;
 }
 
+function canFilterBySales() {
+    return typeof app().roleCan === 'function' && app().roleCan('opportunity.filter.sales');
+}
+
 function ensureSalesFilterOption(name) {
     const select = document.querySelector('[data-opp-sales-filter]');
-    if (!select || !name) {
+    if (!select || !name || name === UNASSIGNED_SALES_LABEL) {
         return;
     }
 
@@ -540,10 +689,24 @@ function ensureSalesFilterOption(name) {
     menu.appendChild(option);
 }
 
+/** 篩選下拉：補齊全部已核准原廠業務／主管／高階（僅總管會看到此篩選） */
+function syncSalesFilterOptionsFromPartners() {
+    const select = document.querySelector('[data-opp-sales-filter]');
+    if (!select) {
+        return;
+    }
+    const allowed = new Set(['oem_sales', 'oem_manager', 'oem_director']);
+    [...getPartnersById().values()]
+        .filter((partner) => partner.status === 'approved' && allowed.has(String(partner.identity || '')))
+        .map((partner) => String(partner.name || '').trim())
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b, 'zh-Hant'))
+        .forEach((name) => ensureSalesFilterOption(name));
+}
+
 function setRowSalesUi(row, record) {
     const name = opportunitySalesName(record);
     row.dataset.salesName = name;
-    ensureSalesFilterOption(name);
 
     const salesEl = row.querySelector('[data-opp-sales]');
     if (!salesEl) {
@@ -577,6 +740,10 @@ function isPendingRenewal(record) {
     return record?.renewal?.status === 'pending' || record?.status === 'renewing';
 }
 
+function isResubmittableStatus(status) {
+    return status === 'rejected' || status === 'not_passed';
+}
+
 function isRejectedRenewal(record) {
     return record?.renewal?.status === 'rejected';
 }
@@ -589,7 +756,252 @@ function isReviewQueueStatus(status) {
     return status === 'reviewing' || status === 'renewing';
 }
 
-/** 列表／篩選用顯示狀態（商機 status 與續期 status 分開） */
+function reviewEntryStatus(entry) {
+    if (!entry) {
+        return '';
+    }
+    const explicit = String(entry.status || '').trim();
+    if (explicit) {
+        return explicit;
+    }
+    const result = String(entry.result || '').trim();
+    return REVIEW_RESULT_STATUS[result] || '';
+}
+
+const REVIEW_ROLE_LABELS = {
+    sales: '業務',
+    manager: '業務主管',
+    director: '高階業務主管',
+    oem_sales: '業務',
+    oem_manager: '業務主管',
+    oem_director: '高階業務主管',
+};
+
+function reviewRoleLabel(entry) {
+    const role = String(entry?.role || '').trim();
+    if (!role) {
+        return '';
+    }
+    return REVIEW_ROLE_LABELS[role] || role;
+}
+
+function collectReviewEntries(record, fallbackReview = null) {
+    const fromList = Array.isArray(record?.reviews)
+        ? record.reviews.filter((entry) => entry && (entry.result || entry.resultLabel || entry.status))
+        : [];
+    if (fromList.length) {
+        return fromList;
+    }
+    const single = fallbackReview || record?.review || record?.renewal?.review || null;
+    if (!single || !(single.result || single.resultLabel || single.status)) {
+        return [];
+    }
+    return [single];
+}
+
+function renderReviewEntries(container, entries, dash = (value) => (String(value ?? '').trim() || '-')) {
+    if (!container) {
+        return;
+    }
+    const wrap = container.closest('.review-result-entries-wrap');
+    container.replaceChildren();
+    if (!entries.length) {
+        if (wrap) {
+            wrap.hidden = true;
+        }
+        return;
+    }
+    if (wrap) {
+        wrap.hidden = false;
+    }
+    entries.forEach((entry) => {
+        const role = reviewRoleLabel(entry) || '審核者';
+        const result = dash(entry.resultLabel || getStatusLabel(reviewEntryStatus(entry)));
+        const note = String(entry.note ?? '').trim();
+
+        const block = document.createElement('div');
+        block.className = 'review-result-entry';
+
+        const roleEl = document.createElement('p');
+        roleEl.className = 'review-result-entry-role';
+        roleEl.textContent = role;
+        block.appendChild(roleEl);
+
+        const resultEl = document.createElement('p');
+        resultEl.className = 'review-result-entry-result';
+        resultEl.textContent = result;
+        block.appendChild(resultEl);
+
+        if (note) {
+            const noteEl = document.createElement('p');
+            noteEl.className = 'review-result-entry-note';
+            noteEl.textContent = note;
+            block.appendChild(noteEl);
+        }
+
+        container.appendChild(block);
+    });
+}
+
+function getOpportunityReviewChain(record) {
+    if (Array.isArray(record?.review_chain) && record.review_chain.length) {
+        return record.review_chain
+            .map((member) => ({
+                partner_id: String(member?.partner_id || member?.id || '').trim(),
+                role: String(member?.role || '').trim(),
+                name: String(member?.name || '').trim(),
+                email: String(member?.email || '').trim(),
+            }))
+            .filter((member) => member.partner_id);
+    }
+    return resolveOemReviewChain(record?.oem_sales_id);
+}
+
+function findReviewEntryForMember(record, partnerId) {
+    const id = String(partnerId || '').trim();
+    if (!id || !Array.isArray(record?.reviews)) {
+        return null;
+    }
+    return record.reviews.find((entry) => String(entry?.reviewer_id || '').trim() === id) || null;
+}
+
+function allChainMembersReviewed(record) {
+    const chain = getOpportunityReviewChain(record);
+    if (!chain.length) {
+        return false;
+    }
+    return chain.every((member) => {
+        const entry = findReviewEntryForMember(record, member.partner_id);
+        return Boolean(entry && (entry.result || entry.status));
+    });
+}
+
+/** 鏈上全員已回覆才彙總：一致→共同狀態；不一致→未通過 */
+function getAggregateReviewStatus(record) {
+    const chain = getOpportunityReviewChain(record);
+    if (!chain.length || !allChainMembersReviewed(record)) {
+        return '';
+    }
+    const statuses = chain
+        .map((member) => reviewEntryStatus(findReviewEntryForMember(record, member.partner_id)))
+        .filter(Boolean);
+    if (statuses.length < chain.length) {
+        return '';
+    }
+    const unique = [...new Set(statuses)];
+    if (unique.length === 1) {
+        return unique[0];
+    }
+    return 'not_passed';
+}
+
+function canReviewOpportunity(record, actor = getPreviewActor()) {
+    if (typeof app().roleCan === 'function' && !app().roleCan('opportunity.review')) {
+        return false;
+    }
+    const myId = String(actor.partnerId || '').trim();
+    if (!myId) {
+        return false;
+    }
+    return getOpportunityReviewChain(record).some((member) => member.partner_id === myId);
+}
+
+function buildChainReviewEntriesForDisplay(record) {
+    const chain = getOpportunityReviewChain(record);
+    if (!chain.length) {
+        return collectReviewEntries(record);
+    }
+    return chain.map((member) => {
+        const entry = findReviewEntryForMember(record, member.partner_id);
+        if (entry) {
+            return {
+                ...entry,
+                role: entry.role || member.role,
+                reviewer_id: member.partner_id,
+            };
+        }
+        return {
+            reviewer_id: member.partner_id,
+            role: member.role,
+            result: '',
+            resultLabel: '尚未審核',
+            status: '',
+            note: '',
+        };
+    });
+}
+
+function findRenewalReviewEntryForMember(record, partnerId) {
+    const id = String(partnerId || '').trim();
+    const list = record?.renewal?.reviews;
+    if (!id || !Array.isArray(list)) {
+        return null;
+    }
+    return list.find((entry) => String(entry?.reviewer_id || '').trim() === id) || null;
+}
+
+function allChainMembersReviewedRenewal(record) {
+    const chain = getOpportunityReviewChain(record);
+    if (!chain.length) {
+        return false;
+    }
+    return chain.every((member) => {
+        const entry = findRenewalReviewEntryForMember(record, member.partner_id);
+        return Boolean(entry && (entry.renewalStatus || entry.result));
+    });
+}
+
+/** 續期鏈全員已回覆才彙總：一致→共同結果（approved／rejected／closed）；不一致→closed（未通過） */
+function getAggregateRenewalOutcome(record) {
+    const chain = getOpportunityReviewChain(record);
+    if (!chain.length || !allChainMembersReviewedRenewal(record)) {
+        return '';
+    }
+    const outcomes = chain
+        .map((member) => {
+            const entry = findRenewalReviewEntryForMember(record, member.partner_id);
+            return String(entry?.renewalStatus || '').trim();
+        })
+        .filter(Boolean);
+    if (outcomes.length < chain.length) {
+        return '';
+    }
+    const unique = [...new Set(outcomes)];
+    if (unique.length === 1) {
+        return unique[0];
+    }
+    return 'closed';
+}
+
+function buildRenewalChainReviewEntriesForDisplay(record) {
+    const chain = getOpportunityReviewChain(record);
+    if (!chain.length) {
+        return collectReviewEntries({
+            reviews: record?.renewal?.reviews,
+            review: record?.renewal?.review,
+        });
+    }
+    return chain.map((member) => {
+        const entry = findRenewalReviewEntryForMember(record, member.partner_id);
+        if (entry) {
+            return {
+                ...entry,
+                role: entry.role || member.role,
+                reviewer_id: member.partner_id,
+            };
+        }
+        return {
+            reviewer_id: member.partner_id,
+            role: member.role,
+            result: '',
+            resultLabel: '尚未審核',
+            status: '',
+            note: '',
+        };
+    });
+}
+
+/** 列表／篩選用顯示狀態（商機 status 與續期 status 分開；多人審核結果另彙總） */
 function getDisplayStatus(record) {
     if (!record) {
         return '';
@@ -599,6 +1011,10 @@ function getDisplayStatus(record) {
     }
     if (record.renewal?.status === 'rejected') {
         return 'renewal_rejected';
+    }
+    const aggregated = getAggregateReviewStatus(record);
+    if (aggregated) {
+        return aggregated;
     }
     return record.status || '';
 }
@@ -640,20 +1056,44 @@ function getOpportunityById(id) {
         return null;
     }
 
+    if (isOpportunityDeleted(id)) {
+        return null;
+    }
+
+    const store = readOpportunityStore();
+    const stored = store[id] || null;
+    if (stored?.replacedBy) {
+        return getOpportunityById(stored.replacedBy);
+    }
+    if (stored?.status === '__replaced__') {
+        return null;
+    }
+
     const seed = getSeedCatalog()[id] || null;
-    const stored = readOpportunityStore()[id] || null;
 
     if (!seed && !stored) {
         return null;
     }
 
-    return {
+    const merged = {
         ...(seed || {}),
         ...(stored || {}),
         review: stored?.review !== undefined ? stored.review : seed?.review ?? null,
         form: stored?.form || seed?.form || null,
         renewal: stored?.renewal !== undefined ? stored.renewal : seed?.renewal ?? null,
     };
+    // store 有寫入 reviews（含空陣列＝再送清空）就以 store 為準；否則回落 seed
+    if (stored && Object.prototype.hasOwnProperty.call(stored, 'reviews')) {
+        merged.reviews = Array.isArray(stored.reviews) ? stored.reviews : [];
+    } else if (Array.isArray(seed?.reviews)) {
+        merged.reviews = seed.reviews;
+    } else {
+        merged.reviews = [];
+    }
+    if (stored && Object.prototype.hasOwnProperty.call(stored, 'review_chain')) {
+        merged.review_chain = Array.isArray(stored.review_chain) ? stored.review_chain : [];
+    }
+    return merged;
 }
 
 /* ---------- 商機可見範圍（清單／明細／搜尋／統計／匯出同一套） ---------- */
@@ -694,7 +1134,14 @@ function isDraftCreator(record, actor = getPreviewActor()) {
 }
 
 function isDealerIdentity(identity) {
-    return identity === 'dealer_tw' || identity === 'dealer_overseas';
+    return identity === 'dealer_tw'
+        || identity === 'dealer_overseas'
+        || identity === 'agent_tw'
+        || identity === 'agent_overseas';
+}
+
+function isOverseasPartnerIdentity(identity) {
+    return identity === 'dealer_overseas' || identity === 'agent_overseas';
 }
 
 function getPartnersById() {
@@ -813,6 +1260,15 @@ function resolveListRecord(row) {
         return null;
     }
 
+    if (row.hidden || row.dataset.filterHide === '1') {
+        return null;
+    }
+
+    const stored = readOpportunityStore()[id];
+    if (isOpportunityDeleted(id) || stored?.replacedBy || stored?.status === '__replaced__') {
+        return null;
+    }
+
     if (row.dataset.status === 'draft') {
         const draft = getOpportunityDraft(id);
         return {
@@ -922,10 +1378,10 @@ function syncOpportunityStats() {
         if (displayStatus === 'reviewing' || displayStatus === 'renewing') {
             counts.reviewing += 1;
         }
-        if (status === 'draft') {
+        if (displayStatus === 'draft') {
             counts.draft += 1;
         }
-        if (status === 'expiring') {
+        if (displayStatus === 'expiring') {
             counts.expiring += 1;
         }
     });
@@ -943,19 +1399,22 @@ function isOemStaffIdentity(identity) {
     return identity === 'oem_director' || identity === 'oem_sales' || identity === 'oem_manager';
 }
 
-// 經銷新增的商機一律待總管指派；內部人員預設自己承接
 function defaultOemSalesIdForActor(actor = getPreviewActor()) {
     const myId = String(actor.partnerId || '').trim();
     return myId && isOemStaffIdentity(actor.identity) ? myId : '';
 }
 
-// 表單不再選 oem_sales_id：經銷維持既有／空；內部人員沿用既有或預設自己
+/** 表單必選原廠人員：以選取值為準；補件／暫存可沿用既有 */
 function resolveFormOemSalesId(formData, existing, actor = getPreviewActor()) {
+    const selected = String(formData?.oem_sales_id || formData?.fields?.oem_sales_id || '').trim();
+    if (selected) {
+        return selected;
+    }
     const existingId = String(existing?.oem_sales_id || '').trim();
-    if (isDealerIdentity(actor.identity)) {
+    if (existingId) {
         return existingId;
     }
-    return existingId || defaultOemSalesIdForActor(actor);
+    return defaultOemSalesIdForActor(actor);
 }
 
 function opportunityRequestedSalesName(record) {
@@ -974,33 +1433,76 @@ function partnerNameById(id) {
     return String(getPartnersById().get(key)?.name || '').trim();
 }
 
-// 新增／暫存／補件：一律顯示文字欄；assignedId 未給時套預設姓名，null 只在角色切換時補空欄
+function partnerEmailById(id) {
+    const key = String(id || '').trim();
+    if (!key) {
+        return '';
+    }
+    return String(getPartnersById().get(key)?.email || '').trim();
+}
+
+/** 依所選原廠人員往上展開審核鏈（本人 → manager_id…），1～3 人 */
+function resolveOemReviewChain(startId, partnersById = getPartnersById()) {
+    const start = String(startId || '').trim();
+    if (!start) {
+        return [];
+    }
+
+    const allowed = new Set(['oem_sales', 'oem_manager', 'oem_director']);
+    const chain = [];
+    const seen = new Set();
+    let currentId = start;
+
+    while (currentId && !seen.has(currentId)) {
+        seen.add(currentId);
+        const partner = partnersById.get(currentId);
+        if (!partner) {
+            break;
+        }
+        const identity = String(partner.identity || '').trim();
+        if (!allowed.has(identity)) {
+            break;
+        }
+        chain.push({
+            partner_id: currentId,
+            role: identity,
+            name: String(partner.name || '').trim() || currentId,
+            email: String(partner.email || '').trim(),
+        });
+        currentId = String(partner.manager_id || '').trim();
+    }
+
+    return chain;
+}
+
+function readSelectedOemSalesId(form) {
+    return String(
+        form?.querySelector('[name="oem_sales_id"], [data-opp-oem-sales-id]')?.value || '',
+    ).trim();
+}
+
+// 新增／暫存／補件：email 下拉；assignedId 有值則帶入；null 為角色切換時嘗試預設自己
 function syncOpportunityOemSalesField(form, assignedId) {
     const section = form?.querySelector('[data-opp-oem-section]');
-    const input = form?.querySelector('[name="oem_sales"], [data-opp-oem-sales-input]');
-    if (!section || !input) {
+    const select = form?.querySelector('[data-opp-oem-sales-select]');
+    if (!section || !select) {
         return;
     }
 
     section.hidden = false;
+
+    let nextId = '';
     if (assignedId === null) {
-        if (!String(input.value || '').trim() && isOemStaffIdentity(getPreviewActor().identity)) {
-            input.value = partnerNameById(previewActorKey()) || '';
-        }
-        return;
+        nextId = readSelectedOemSalesId(form) || defaultOemSalesIdForActor();
+    } else if (assignedId !== undefined) {
+        nextId = String(assignedId || '').trim();
+    } else {
+        nextId = readSelectedOemSalesId(form) || defaultOemSalesIdForActor();
     }
 
-    if (assignedId !== undefined) {
-        if (!String(input.value || '').trim()) {
-            input.value = partnerNameById(assignedId) || '';
-        }
-        return;
+    if (nextId || assignedId !== null) {
+        setFormSelectByValue(select, nextId);
     }
-
-    const actor = getPreviewActor();
-    input.value = isOemStaffIdentity(actor.identity)
-        ? (partnerNameById(previewActorKey(actor)) || '')
-        : '';
 }
 
 function denyOpportunityAccess(listUrl) {
@@ -1076,15 +1578,20 @@ function opportunityExportCells(record) {
     const review = source.review || {};
     const renewal = source.renewal || {};
 
+    const displayStatus = getDisplayStatus(source) || source.status;
     return [
-        exportText(source.id),
-        source.statusLabel || getStatusLabel(source.status) || exportText(source.status),
-        OPPORTUNITY_SOURCE_LABELS[formData.source] || exportText(formData.source),
-        field('oem_sales') || exportText(formData.oem_sales),
+        // 對齊總表欄序：建立時間 → 客戶 → 報備者／身份 → 承接業務 → 狀態 → 編號 → 保護到期日
+        opportunityCreatedAt(source),
+        field('customer_company') || exportText(source.customer_company),
         exportReporterCompany(source),
         opportunityReporterIdentity(source),
+        opportunitySalesName(source),
+        getStatusLabel(displayStatus) || source.statusLabel || exportText(displayStatus),
+        exportText(source.id),
+        protectionForStatus(getBaseOpportunityStatus(source), source.protection),
+        OPPORTUNITY_SOURCE_LABELS[formData.source] || exportText(formData.source),
+        field('oem_sales') || exportText(formData.oem_sales),
         exportText(partner?.phone),
-        field('customer_company') || exportText(source.customer_company),
         field('customer_address'),
         field('contact_name'),
         field('contact_title'),
@@ -1101,9 +1608,6 @@ function opportunityExportCells(record) {
         field('complete_date'),
         exportText(formData.competitors),
         exportText(attachment?.name),
-        opportunitySalesName(source),
-        protectionForStatus(source.status, source.protection),
-        opportunityCreatedAt(source),
         exportText(review.resultLabel),
         exportText(review.note),
         exportText(review.reviewedAt),
@@ -1128,23 +1632,26 @@ function exportVisibleOpportunities() {
     }
 
     const headers = [
-        '編號',
-        '狀態',
-        '商機來源',
-        '原廠負責業務',
+        '建立時間',
+        '客戶公司名稱',
         '報備者經銷商／業務',
         '身份',
+        '承接業務',
+        '狀態',
+        '編號',
+        '保護到期日',
+        '商機來源',
+        '原廠負責業務',
         '報備者聯絡電話',
-        '客戶公司名稱',
         '客戶公司地址',
         '客戶主要聯絡人／承辦人',
         '客戶主要聯絡人 職稱／部門',
         '客戶主要聯絡人電話',
         '客戶主要聯絡人信箱',
         '客戶關係',
-        'Key Man',
-        'Key Man 聯絡電話',
-        'Key Man 聯絡 Email',
+        '其他關係人資訊(經銷商/重要Key Man...etc)',
+        '其他關係人聯絡電話',
+        '其他關係人email',
         '專案產品／U數',
         '預計 POC 日',
         '預計決策日',
@@ -1152,9 +1659,6 @@ function exportVisibleOpportunities() {
         '預計完成日',
         '備註',
         '附件',
-        '承接業務',
-        '保護到期日',
-        '建立時間',
         '審核結果',
         '審核備註',
         '審核時間',
@@ -1179,15 +1683,27 @@ function bindOpportunityExport() {
     btn.addEventListener('click', () => exportVisibleOpportunities());
 }
 
-function upsertOpportunity(record) {
+function upsertOpportunity(record, { replaceId = '' } = {}) {
     if (!record?.id) {
         return null;
     }
 
     const store = readOpportunityStore();
+    const oldId = String(replaceId || '').trim();
+    if (oldId && oldId !== record.id) {
+        // 保留舊追蹤號指向正式編號，避免種子列與新列重複顯示
+        store[oldId] = {
+            id: oldId,
+            replacedBy: record.id,
+            status: '__replaced__',
+            statusLabel: '',
+            updatedAt: new Date().toISOString(),
+        };
+    }
     store[record.id] = {
         ...(store[record.id] || {}),
         ...record,
+        replacedBy: undefined,
         updatedAt: new Date().toISOString(),
     };
     writeOpportunityStore(store);
@@ -1653,6 +2169,7 @@ function collectOpportunityFormData(form) {
     const data = {
         source: '',
         oem_sales: '',
+        oem_sales_id: '',
         customer_relation: '',
         competitors: '',
         products: [],
@@ -1689,10 +2206,23 @@ function collectOpportunityFormData(form) {
         if (name === 'oem_sales') {
             data.oem_sales = field.value;
         }
+        if (name === 'oem_sales_id') {
+            data.oem_sales_id = String(field.value || '').trim();
+        }
         if (name === 'competitors') {
             data.competitors = field.value;
         }
     });
+
+    const oemSalesId = data.oem_sales_id || readSelectedOemSalesId(form);
+    data.oem_sales_id = oemSalesId;
+    data.fields.oem_sales_id = oemSalesId;
+    if (oemSalesId) {
+        const name = partnerNameById(oemSalesId);
+        const email = partnerEmailById(oemSalesId);
+        data.oem_sales = name || email || oemSalesId;
+        data.fields.oem_sales = data.oem_sales;
+    }
 
     const relation = form.querySelector('[name="customer_relation"]');
     data.customer_relation = relation ? relation.value : '';
@@ -1725,11 +2255,35 @@ function applyOpportunityFormData(form, payload) {
     }
 
     Object.entries(data.fields || {}).forEach(([name, value]) => {
+        if (name === 'oem_sales' || name === 'oem_sales_id') {
+            return;
+        }
         const field = form.querySelector(`[name="${CSS.escape(name)}"]`);
         if (field && !field.classList.contains('is-readonly')) {
             field.value = value ?? '';
         }
     });
+
+    const oemSalesId = String(
+        data.oem_sales_id
+        || data.fields?.oem_sales_id
+        || '',
+    ).trim();
+    const oemSelect = form.querySelector('[data-opp-oem-sales-select]');
+    if (oemSelect) {
+        let resolvedId = oemSalesId;
+        if (!resolvedId) {
+            const legacyName = String(data.oem_sales || data.fields?.oem_sales || '').trim();
+            if (legacyName) {
+                const match = [...getPartnersById().values()].find((partner) => {
+                    return String(partner.name || '').trim() === legacyName
+                        || String(partner.email || '').trim() === legacyName;
+                });
+                resolvedId = match?.id || '';
+            }
+        }
+        setFormSelectByValue(oemSelect, resolvedId);
+    }
 
     const relationSelect = form.querySelector('[name="customer_relation"]')?.closest('[data-form-select]');
     if (relationSelect) {
@@ -1765,6 +2319,20 @@ function applyOpportunityFormData(form, payload) {
             if (typeof app().refreshIcons === 'function') {
                 app().refreshIcons(row);
             }
+        });
+
+        syncOpportunityProductSelects(productRows);
+
+        // 同步選項後再寫回已選值（停用項仍保留顯示）
+        products.forEach((product, index) => {
+            const row = productRows.querySelectorAll('[data-product-row]')[index];
+            if (!row) {
+                return;
+            }
+            const productSelect = row.querySelector('[name="products[]"]')?.closest('[data-form-select]');
+            const unitsSelect = row.querySelector('[name="units[]"]')?.closest('[data-form-select]');
+            setFormSelectByValue(productSelect, product || '');
+            setFormSelectByValue(unitsSelect, units[index] || '50-300U');
         });
 
         if (typeof app().syncProductRowRemoveButtons === 'function') {
@@ -1888,8 +2456,9 @@ function formDataToRecord(formData, options = {}) {
     const products = (formData.products || []).filter(Boolean);
     const customer = String(fields.customer_company || '').trim() || '未命名客戶';
     const productLine = products.join('、') || '—';
-    const id = options.id || createOpportunityId();
+    const id = options.id || createPendingOpportunityId();
     const status = options.status || 'reviewing';
+    const bookingCode = options.booking_code !== undefined ? options.booking_code : '';
 
     return {
         id,
@@ -1906,12 +2475,18 @@ function formDataToRecord(formData, options = {}) {
         product_line: productLine,
         requirement: formData.competitors || `產品：${productLine}`,
         attachment: formData.attachment || options.attachment || null,
-        booking_code: options.booking_code || id,
+        booking_code: bookingCode,
         dealer: options.dealer || 'tw',
         protection: options.protection || '-',
         created_by: options.created_by || previewActorKey(actor),
         oem_sales_id: options.oem_sales_id !== undefined ? options.oem_sales_id : defaultOemSalesIdForActor(actor),
+        review_chain: Array.isArray(options.review_chain)
+            ? options.review_chain
+            : resolveOemReviewChain(
+                options.oem_sales_id !== undefined ? options.oem_sales_id : defaultOemSalesIdForActor(actor),
+            ),
         review: options.review !== undefined ? options.review : null,
+        reviews: Array.isArray(options.reviews) ? options.reviews : [],
         form: formData,
         local: true,
     };
@@ -2019,23 +2594,21 @@ function canCloseOpportunity() {
     return typeof app().roleCan === 'function' && app().roleCan('opportunity.close');
 }
 
+function canDeleteOpportunity() {
+    return typeof app().roleCan === 'function' && app().roleCan('opportunity.delete');
+}
+
 function getRowMoreActions(row) {
     const record = row?.dataset?.oppId ? getOpportunityById(row.dataset.oppId) : null;
     const status = record ? getBaseOpportunityStatus(record) : (row?.dataset?.status || '');
     const canCreate = typeof app().roleCan === 'function' ? app().roleCan('opportunity.create') : false;
     const canActions = typeof app().roleCan === 'function' ? app().roleCan('opportunity.actions') : false;
-    // 續期／取消：有建立權限的一般使用者也可；結案：僅總管理者可見
+    // 續期／取消：有建立權限的一般使用者也可；結案／刪除：僅總管理者可見
     const canManageOwn = canCreate || canActions;
     const canClose = canCloseOpportunity();
+    const canDelete = canDeleteOpportunity();
 
     const actions = [
-        {
-            action: 'delete-draft',
-            label: '刪除',
-            icon: 'trash-2',
-            danger: true,
-            enabled: status === 'draft' && canCreate,
-        },
         {
             action: 'renew',
             label: '申請續期',
@@ -2062,6 +2635,19 @@ function getRowMoreActions(row) {
             && !isPendingRenewal(record)
             && canManageOwn,
     });
+
+    // 單一「刪除」入口：暫存＝建立者可刪；正式商機＝僅總管可刪整筆
+    const isDraftRow = status === 'draft';
+    const canDeleteThis = isDraftRow ? canCreate : canDelete;
+    if (canDeleteThis && (isDraftRow || Boolean(row?.dataset?.oppId))) {
+        actions.push({
+            action: 'delete',
+            label: '刪除',
+            icon: 'trash-2',
+            danger: true,
+            enabled: true,
+        });
+    }
 
     return actions;
 }
@@ -2110,10 +2696,42 @@ async function handleRowMoreAction(row, action) {
         return;
     }
 
-    if (action === 'delete-draft') {
+    if (action === 'delete') {
+        const isDraftRow = row.dataset.status === 'draft';
+
+        if (isDraftRow) {
+            // 暫存：只刪暫存檔，不影響任何正式商機
+            const ok = await showAppConfirm({
+                title: '刪除暫存',
+                message: `確定刪除暫存 ${id}？僅刪除這份暫存草稿，此操作無法復原。`,
+                confirmLabel: '刪除',
+                cancelLabel: '取消',
+                danger: true,
+            });
+            if (!ok) {
+                return;
+            }
+            removeOpportunityDraft(id);
+            row.remove();
+            if (typeof app().applyOpportunityFilters === 'function') {
+                app().applyOpportunityFilters();
+            }
+            showAppToast('已刪除暫存', 'success');
+            return;
+        }
+
+        // 正式商機：整筆刪除（含審核紀錄、編號、續期資料）
+        if (!canDeleteOpportunity()) {
+            showAppToast('僅總管理者可刪除商機', 'error');
+            return;
+        }
+        const current = getOpportunityById(id);
+        const label = current
+            ? (opportunityDisplayId(current) !== '—' ? opportunityDisplayId(current) : (current.customer_company || id))
+            : (getRowCustomerName(row) || id);
         const ok = await showAppConfirm({
-            title: '刪除',
-            message: `確定刪除暫存 ${id}？此操作無法復原。`,
+            title: '刪除商機',
+            message: `確定刪除整筆商機「${label}」？包含審核紀錄、編號與續期資料，此操作無法復原。`,
             confirmLabel: '刪除',
             cancelLabel: '取消',
             danger: true,
@@ -2121,12 +2739,13 @@ async function handleRowMoreAction(row, action) {
         if (!ok) {
             return;
         }
-        removeOpportunityDraft(id);
+        removeOpportunityRecord(id);
         row.remove();
+        syncOpportunityListUi();
         if (typeof app().applyOpportunityFilters === 'function') {
             app().applyOpportunityFilters();
         }
-        showAppToast('已刪除暫存檔', 'success');
+        showAppToast('已刪除商機', 'success');
         return;
     }
 
@@ -2310,7 +2929,7 @@ function updateRowActions(row) {
         editBtn.title = '檢視商機／續期補件';
         editBtn.hidden = false;
         editBtn.classList.remove('is-role-hidden');
-    } else if (status === 'rejected') {
+    } else if (isResubmittableStatus(status)) {
         editBtn.href = `${createUrl}?id=${encodeURIComponent(id)}`;
         editBtn.removeAttribute('data-requires');
         editBtn.setAttribute('aria-label', `補件編輯 ${id}`);
@@ -2430,7 +3049,7 @@ function buildOpportunityListRow(record) {
     const reviewUrl = `${meta.reviewUrl || '/opportunities/review/'}?id=${encodeURIComponent(record.id)}`;
 
     row.innerHTML = `
-        <div class="min-w-0 truncate text-eb2 text-gray5 uppercase">${record.id}</div>
+        <div class="min-w-0 whitespace-nowrap text-eb2 text-gray5" data-opp-created>—</div>
         <div class="min-w-0 truncate text-cb3 text-gray5" data-opp-customer></div>
         <div class="min-w-0" data-opp-reporter>
             <p class="truncate text-cb3 text-gray5" data-opp-reporter-name>—</p>
@@ -2440,10 +3059,10 @@ function buildOpportunityListRow(record) {
         <div class="min-w-0">
             <span class="status-pill" data-opp-status></span>
         </div>
-        <div class="min-w-0 whitespace-nowrap text-eb3 text-gray5 uppercase" data-opp-protection>${protectionForStatus(getBaseOpportunityStatus(record), record.protection)}</div>
-        <div class="min-w-0 whitespace-nowrap text-eb3 text-gray5" data-opp-created>—</div>
+        <div class="min-w-0 truncate text-eb2 text-gray5 uppercase" data-opp-id-cell>${opportunityDisplayId(record)}</div>
+        <div class="min-w-0 whitespace-nowrap text-eb2 text-gray5 uppercase" data-opp-protection>${protectionForStatus(getBaseOpportunityStatus(record), record.protection)}</div>
         <div class="min-w-0 inline-flex items-center justify-end gap-1" data-opp-actions>
-            <a href="${getBaseOpportunityStatus(record) === 'rejected' && !isRejectedRenewal(record) ? `${meta.createUrl || '/opportunities/create/'}?id=${encodeURIComponent(record.id)}` : reviewUrl}" class="icon-action" data-opp-edit-action aria-label="編輯 ${record.id}" title="${isRejectedRenewal(record) ? '檢視商機／續期補件' : (isPendingRenewal(record) ? '檢視／審核續期' : (status === 'reviewing' ? '檢視／審核商機' : (status === 'rejected' ? '補件編輯' : '編輯商機')))}">
+            <a href="${isResubmittableStatus(getBaseOpportunityStatus(record)) && !isRejectedRenewal(record) ? `${meta.createUrl || '/opportunities/create/'}?id=${encodeURIComponent(record.id)}` : reviewUrl}" class="icon-action" data-opp-edit-action aria-label="編輯 ${record.id}" title="${isRejectedRenewal(record) ? '檢視商機／續期補件' : (isPendingRenewal(record) ? '檢視／審核續期' : (status === 'reviewing' ? '檢視／審核商機' : (isResubmittableStatus(status) ? '補件編輯' : '編輯商機')))}">
                 <i data-lucide="square-pen" class="w-4 h-4"></i>
             </a>
             <div class="row-more" data-row-more>
@@ -2485,7 +3104,7 @@ function buildDraftOpportunityRow(draft) {
     setRowQueryMeta(row, draft);
 
     row.innerHTML = `
-        <div class="min-w-0 truncate text-eb2 text-gray5 uppercase">${draft.id}</div>
+        <div class="min-w-0 whitespace-nowrap text-eb2 text-gray5" data-opp-created>—</div>
         <div class="min-w-0 truncate text-cb3 text-gray5" data-opp-customer></div>
         <div class="min-w-0" data-opp-reporter>
             <p class="truncate text-cb3 text-gray5" data-opp-reporter-name>—</p>
@@ -2495,8 +3114,8 @@ function buildDraftOpportunityRow(draft) {
         <div class="min-w-0">
             <span class="status-pill status-draft" data-opp-status>暫存</span>
         </div>
-        <div class="min-w-0 whitespace-nowrap text-eb3 text-gray5 uppercase" data-opp-protection>-</div>
-        <div class="min-w-0 whitespace-nowrap text-eb3 text-gray5" data-opp-created>—</div>
+        <div class="min-w-0 truncate text-eb2 text-gray5 uppercase" data-opp-id-cell>${draft.id}</div>
+        <div class="min-w-0 whitespace-nowrap text-eb2 text-gray5 uppercase" data-opp-protection>-</div>
         <div class="min-w-0 inline-flex items-center justify-end gap-1" data-opp-actions>
             <a href="${createUrl}" class="icon-action" data-requires="opportunity.create" data-opp-edit-action aria-label="繼續編輯 ${draft.id}" title="繼續編輯暫存檔">
                 <i data-lucide="square-pen" class="w-4 h-4"></i>
@@ -2532,7 +3151,7 @@ function syncOpportunityListUi() {
 
     list.querySelectorAll('[data-opp-row]').forEach((row) => {
         if (!row.dataset.oppId) {
-            const idCell = row.children[0];
+            const idCell = row.querySelector('[data-opp-id-cell]') || row.children[5];
             if (idCell) {
                 row.dataset.oppId = idCell.textContent.trim();
             }
@@ -2543,8 +3162,29 @@ function syncOpportunityListUi() {
             return;
         }
 
-        const record = store[id] || seed[id];
+        if (isOpportunityDeleted(id)) {
+            row.hidden = true;
+            row.dataset.filterHide = '1';
+            return;
+        }
+        let record = store[id] || seed[id];
+        if (record?.status === '__replaced__' || record?.replacedBy) {
+            row.hidden = true;
+            row.dataset.filterHide = '1';
+            return;
+        }
         if (record && row.dataset.status !== 'draft') {
+            // 舊送出資料可能誤用 N…；審核中改為 T… 並清 booking_code
+            if (record.status === 'reviewing' && record.local !== false) {
+                const normalized = normalizeReviewingIdentity(record);
+                if (normalized && normalized.id !== id) {
+                    row.dataset.oppId = normalized.id;
+                }
+                record = normalized || record;
+            }
+            row.hidden = false;
+            delete row.dataset.filterHide;
+            const rowId = row.dataset.oppId || id;
             const customerEl = row.querySelector('[data-opp-customer]');
             if (customerEl && record.customer_company) {
                 customerEl.textContent = record.customer_company;
@@ -2552,16 +3192,20 @@ function syncOpportunityListUi() {
             row.dataset.amount = String(record.amountValue || 0);
             setRowDealerUi(row, record.dealer || row.dataset.dealer || 'tw');
             setRowReporterUi(row, record);
-            row.dataset.search = opportunitySearchText(id, record.customer_company, row.dataset.dealer, opportunitySalesName(record), opportunityReporterLabel(record));
+            row.dataset.search = opportunitySearchText(rowId, record.customer_company, row.dataset.dealer, opportunitySalesName(record), opportunityReporterLabel(record));
             const protection = row.querySelector('[data-opp-protection]');
             if (protection) {
                 protection.textContent = protectionForStatus(getBaseOpportunityStatus(record), record.protection);
             }
+            const idCell = row.querySelector('[data-opp-id-cell]');
+            if (idCell) {
+                idCell.textContent = opportunityDisplayId(record);
+            }
             const displayStatus = getDisplayStatus(record);
             setRowStatusUi(row, displayStatus, getStatusLabel(displayStatus));
             setRowSalesUi(row, record);
-            setRowCreatedUi(row, record, seed[id]);
-            setRowQueryMeta(row, record, seed[id]);
+            setRowCreatedUi(row, record, seed[id] || seed[rowId]);
+            setRowQueryMeta(row, record, seed[id] || seed[rowId]);
         }
 
         if (row.dataset.status === 'draft' && drafts[id]) {
@@ -2603,7 +3247,12 @@ function syncOpportunityListUi() {
         if (list.querySelector(`[data-opp-row][data-opp-id="${CSS.escape(id)}"]`)) {
             return;
         }
-        if (store[id].status === 'draft') {
+        if (
+            isOpportunityDeleted(id)
+            || store[id].status === 'draft'
+            || store[id].status === '__replaced__'
+            || store[id].replacedBy
+        ) {
             return;
         }
         const empty = list.querySelector('[data-filter-empty]');
@@ -2620,6 +3269,7 @@ function syncOpportunityListUi() {
         }
     });
 
+    syncSalesFilterOptionsFromPartners();
     sortOpportunityListRows(list);
     bindAllRowMoreMenus(list);
     bindOpportunityExport();
@@ -2696,9 +3346,11 @@ function renderReviewPage(record) {
         other: '其他',
     });
 
-    setText('[data-review-id]', record.id);
-    setText('[data-review-id-crumb]', record.id);
-    setText('[data-review-title]', fields.customer_company || record.customer_company || record.title || record.id);
+    // 審核中尚無正式 Booking code：標題編號顯示 —（與總表一致）；追蹤號仍用 record.id 做連結
+    const displayCode = opportunityDisplayId(record);
+    setText('[data-review-id]', displayCode);
+    setText('[data-review-id-crumb]', displayCode);
+    setText('[data-review-title]', fields.customer_company || record.customer_company || record.title || displayCode);
 
     const pill = page.querySelector('[data-review-status-pill]');
     if (pill) {
@@ -2825,22 +3477,30 @@ function renderReviewPage(record) {
     const editBtn = page.querySelector('[data-review-edit-btn]');
     const cancelEditBtn = page.querySelector('[data-review-cancel-edit]');
     const cancelLink = page.querySelector('[data-review-cancel]');
-    const canReview = typeof app().roleCan === 'function' && app().roleCan('opportunity.review');
+    const actor = getPreviewActor();
+    const canReview = canReviewOpportunity(record, actor);
+    const myId = String(actor.partnerId || '').trim();
+    const pendingRenewal = isPendingRenewal(record);
+    const myEntry = pendingRenewal
+        ? findRenewalReviewEntryForMember(record, myId)
+        : findReviewEntryForMember(record, myId);
     const isReviewing = isInReviewQueue(record);
     const displayStatus = getDisplayStatus(record);
     const renewalReview = record.renewal?.review || null;
-    const hasReview = isRejectedRenewal(record) ? Boolean(renewalReview || record.review) : Boolean(record.review);
-    // 續期退回補件：等經銷商補件再送，總管理者不可再改審核結果
+    const chainComplete = pendingRenewal
+        ? allChainMembersReviewedRenewal(record)
+        : allChainMembersReviewed(record);
+    const hasReview = isRejectedRenewal(record)
+        ? Boolean(renewalReview || record.review)
+        : (chainComplete || Boolean(record.review) || (Array.isArray(record.reviews) && record.reviews.length > 0));
+
     if (isRejectedRenewal(record)) {
         delete page.dataset.reviewEditing;
     }
-    const allowAdminEdit = canReview
-        && !isRejectedRenewal(record)
-        && !['draft', 'completed'].includes(getBaseOpportunityStatus(record));
-    const isEditing = allowAdminEdit && page.dataset.reviewEditing === '1' && !isReviewing;
-    // 審核中／續期審核中：空白表單；已審核：結果卡；按「修改審核」後才展開表單
-    const showForm = allowAdminEdit && (isReviewing || isEditing);
-    const showSummary = !showForm;
+
+    // 商機審核中：鏈上成員可同時送出／更新自己的意見；總管可看不可裁
+    const showForm = canReview && isReviewing && !isRejectedRenewal(record);
+    const showSummary = true;
     const dash = (value) => {
         const text = value == null ? '' : String(value).trim();
         return text === '' ? '-' : text;
@@ -2854,26 +3514,59 @@ function renderReviewPage(record) {
         summary.hidden = !showSummary;
     }
 
-    if (showSummary) {
-        if (isReviewing) {
-            setText('[data-review-summary-title]', getStatusLabel(displayStatus) || '審核中');
-            setText('[data-review-done-result]', '-');
-            setText('[data-review-done-status]', dash(getStatusLabel(displayStatus)));
-            setText('[data-review-done-sales]', '-');
-            setText('[data-review-done-note]', '-');
-        } else if (isRejectedRenewal(record)) {
-            setText('[data-review-summary-title]', getStatusLabel('renewal_rejected'));
-            setText('[data-review-done-result]', dash(renewalReview?.resultLabel || record.review?.resultLabel));
-            setText('[data-review-done-status]', dash(getStatusLabel('renewal_rejected')));
-            setText('[data-review-done-sales]', dash(renewalReview?.salesLabel || record.review?.salesLabel));
-            setText('[data-review-done-note]', dash(renewalReview?.note || record.review?.note));
-        } else {
-            setText('[data-review-summary-title]', hasReview ? '已完成審核' : (getStatusLabel(displayStatus) || '-'));
-            setText('[data-review-done-result]', dash(record.review?.resultLabel));
-            setText('[data-review-done-status]', dash(getStatusLabel(displayStatus)));
-            setText('[data-review-done-sales]', dash(record.review?.salesLabel));
-            setText('[data-review-done-note]', dash(record.review?.note));
-        }
+    const entriesHost = page.querySelector('[data-review-done-entries]')
+        || summary?.querySelector('[data-review-done-entries]');
+    if (isReviewing) {
+        const chain = getOpportunityReviewChain(record);
+        const doneCount = chain.filter((member) => {
+            const entry = pendingRenewal
+                ? findRenewalReviewEntryForMember(record, member.partner_id)
+                : findReviewEntryForMember(record, member.partner_id);
+            return Boolean(entry && (entry.result || entry.status || entry.renewalStatus));
+        }).length;
+        const prefix = pendingRenewal ? '續期審核中' : '審核中';
+        setText(
+            '[data-review-summary-title]',
+            chain.length ? `${prefix}（${doneCount}/${chain.length}）` : (getStatusLabel(displayStatus) || prefix),
+        );
+        setText('[data-review-done-status]', dash(getStatusLabel(displayStatus)));
+        setText('[data-review-done-sales]', dash(opportunitySalesName(record) || '—'));
+        renderReviewEntries(
+            entriesHost,
+            pendingRenewal
+                ? buildRenewalChainReviewEntriesForDisplay(record)
+                : buildChainReviewEntriesForDisplay(record),
+            dash,
+        );
+    } else if (isRejectedRenewal(record)) {
+        setText('[data-review-summary-title]', getStatusLabel('renewal_rejected'));
+        setText('[data-review-done-status]', dash(getStatusLabel('renewal_rejected')));
+        setText('[data-review-done-sales]', dash(renewalReview?.salesLabel || record.review?.salesLabel || opportunitySalesName(record)));
+        renderReviewEntries(
+            entriesHost,
+            collectReviewEntries({
+                reviews: record.renewal?.reviews || record.reviews,
+                review: renewalReview || record.review,
+            }),
+            dash,
+        );
+    } else {
+        const recordedEntries = collectReviewEntries(record);
+        setText(
+            '[data-review-summary-title]',
+            hasReview || recordedEntries.length ? '已完成審核' : (getStatusLabel(displayStatus) || '-'),
+        );
+        setText('[data-review-done-status]', dash(getStatusLabel(displayStatus)));
+        setText('[data-review-done-sales]', dash(opportunitySalesName(record) || record.review?.salesLabel));
+        renderReviewEntries(
+            entriesHost,
+            recordedEntries.length
+                ? (getOpportunityReviewChain(record).length
+                    ? buildChainReviewEntriesForDisplay(record)
+                    : recordedEntries)
+                : [],
+            dash,
+        );
     }
 
     // 續期審核用專用下拉；一般商機審核用原本 8 項
@@ -2885,15 +3578,24 @@ function renderReviewPage(record) {
     });
 
     if (hint) {
-        hint.hidden = !showForm;
         if (showForm) {
-            if (isPendingRenewal(record)) {
-                hint.textContent = '此為續期申請，僅總管理者可操作。審核通過需確認／指派承接業務，保護到期日才會延長 90 天。';
-            } else if (isEditing) {
-                hint.textContent = '修改後送出，會依新的審核結果更新案件狀態。';
+            hint.hidden = false;
+            if (pendingRenewal) {
+                hint.textContent = myEntry
+                    ? '您已送出續期意見，可再修改後更新。鏈上全員審核通過後才會延長保護期，原有編號不變。'
+                    : '您是審核鏈成員，請填寫續期審核結果。鏈上全員通過後延長保護期，原有編號不變。';
             } else {
-                hint.textContent = '僅總管理者可操作。審核通過需指派承接業務；指派後該筆會出現在承接業務與其主管的帳號。';
+                hint.textContent = myEntry
+                    ? '您已送出意見，可再修改後更新。鏈上全員審核後才彙總狀態；全員通過才產生正式編號。'
+                    : '您是審核鏈成員，請填寫審核結果。鏈上成員可同時審核；全員通過後才產生正式編號。';
             }
+        } else if (isReviewing && !canReview) {
+            hint.hidden = false;
+            hint.textContent = typeof app().roleCan === 'function' && app().roleCan('opportunity.review')
+                ? '此商機的審核鏈未包含您，僅可檢視。'
+                : '總管理者可檢視進度，核決由審核鏈成員處理。';
+        } else {
+            hint.hidden = true;
         }
     }
 
@@ -2901,22 +3603,20 @@ function renderReviewPage(record) {
         el.hidden = !showForm;
     });
 
+    // 承接業務於送審時已選定；審核頁不再指派
     const salesField = page.querySelector('[data-review-sales-field]');
     if (salesField) {
-        salesField.hidden = !showForm;
+        salesField.hidden = true;
     }
 
     if (showForm && form) {
         const resultSelect = form.querySelector('[name="review_result"]')?.closest('[data-form-select]');
-        const salesSelect = form.querySelector('[name="assigned_sales"]')?.closest('[data-form-select]');
         const note = form.querySelector('[data-review-note]');
 
-        if (isEditing && hasReview) {
-            if (record.review?.result) {
-                setFormSelectByValue(resultSelect, record.review.result);
-            }
+        if (myEntry?.result) {
+            setFormSelectByValue(resultSelect, myEntry.result);
             if (note) {
-                note.value = record.review?.note || '';
+                note.value = myEntry.note || '';
             }
         } else {
             clearFormSelect(resultSelect, '請選擇審核結果');
@@ -2924,41 +3624,33 @@ function renderReviewPage(record) {
                 note.value = '';
             }
         }
-
-        if (record.oem_sales_id) {
-            setFormSelectByValue(salesSelect, record.oem_sales_id);
-        } else {
-            clearFormSelect(salesSelect, '請選擇承接業務');
-        }
     }
 
     if (actions) {
         const submitBtn = actions.querySelector('[data-review-submit]') || actions.querySelector('button[type="submit"]');
         if (submitBtn) {
             submitBtn.hidden = !showForm;
-            submitBtn.textContent = isEditing ? '更新審核結果' : '送出審核結果';
+            submitBtn.textContent = myEntry ? '更新我的審核' : '送出審核結果';
         }
     }
 
+    // 鏈上同時審，不再用總管「修改審核」
     if (editBtn) {
-        editBtn.hidden = !(allowAdminEdit && hasReview && !isReviewing && !isEditing);
+        editBtn.hidden = true;
     }
-
     if (cancelEditBtn) {
-        cancelEditBtn.hidden = !isEditing;
+        cancelEditBtn.hidden = true;
     }
-
     if (cancelLink) {
-        cancelLink.hidden = isEditing;
+        cancelLink.hidden = false;
+        cancelLink.textContent = '返回列表';
     }
 
     if (resubmitLink) {
-        // 總管理者用「修改審核」；一般使用者才顯示「前往補件編輯」
-        const canResubmit = (record.status === 'rejected' || isRejectedRenewal(record))
+        const canResubmit = (isResubmittableStatus(record.status) || isRejectedRenewal(record))
             && typeof app().roleCan === 'function'
             && app().roleCan('opportunity.create')
-            && !canReview
-            && !isEditing;
+            && !canReview;
         resubmitLink.hidden = !canResubmit;
         if (isRejectedRenewal(record)) {
             resubmitLink.href = `${page.dataset.renewUrl || '/opportunities/renew/'}?id=${encodeURIComponent(record.id)}`;
@@ -3010,7 +3702,7 @@ window.syncOpportunityReviewUi = function syncOpportunityReviewUi() {
             denyOpportunityAccess(createForm.dataset.listUrl || '/opportunities/');
             return;
         }
-        if (record?.status === 'rejected' && record.review) {
+        if (isResubmittableStatus(record?.status) && record.review) {
             showCreateReviewResult(record.review, record.status, recordId);
         } else {
             const editReviewLink = document.querySelector('[data-create-edit-review]');
@@ -3043,18 +3735,6 @@ function initReviewPage() {
         return;
     }
 
-    // 從補件頁「修改審核」帶入時，直接展開編輯表單
-    if (
-        getQueryParam('edit') === '1'
-        && record.review
-        && !isReviewQueueStatus(record.status)
-        && !['draft', 'completed'].includes(record.status)
-        && typeof app().roleCan === 'function'
-        && app().roleCan('opportunity.review')
-    ) {
-        page.dataset.reviewEditing = '1';
-    }
-
     renderReviewPage(record);
 
     const form = page.querySelector('[data-review-form]');
@@ -3062,23 +3742,14 @@ function initReviewPage() {
         return;
     }
 
-    page.querySelector('[data-review-edit-btn]')?.addEventListener('click', () => {
-        page.dataset.reviewEditing = '1';
-        renderReviewPage(getOpportunityById(id) || record);
-    });
-
-    page.querySelector('[data-review-cancel-edit]')?.addEventListener('click', () => {
-        delete page.dataset.reviewEditing;
-        renderReviewPage(getOpportunityById(id) || record);
-    });
-
     form.addEventListener('submit', (event) => {
         event.preventDefault();
 
         const current = getOpportunityById(id) || record;
+        const actor = getPreviewActor();
 
-        if (typeof app().roleCan === 'function' && !app().roleCan('opportunity.review')) {
-            showAppToast('目前角色無法送出審核', 'error');
+        if (!canReviewOpportunity(current, actor)) {
+            showAppToast('目前身分無法送出審核（僅審核鏈成員可核決）', 'error');
             return;
         }
 
@@ -3092,130 +3763,199 @@ function initReviewPage() {
             return;
         }
 
-        // 已審核案件需先按「修改審核」才可送出（續期待審可視為審核佇列）
-        if (!isInReviewQueue(current) && page.dataset.reviewEditing !== '1') {
-            showAppToast('請先點選修改審核', 'error');
+        if (!isInReviewQueue(current)) {
+            showAppToast('此商機不在審核中，無法送出意見', 'error');
             return;
         }
 
         form.querySelectorAll('.form-error').forEach((el) => el.classList.remove('form-error'));
 
         const resultSelect = form.querySelector('[name="review_result"]')?.closest('[data-form-select]');
-        const salesSelect = form.querySelector('[name="assigned_sales"]')?.closest('[data-form-select]');
         const note = form.querySelector('[name="review_note"]');
-
         const resultValue = resultSelect?.querySelector('[data-form-select-value]')?.value || '';
-        const salesValue = salesSelect?.querySelector('[data-form-select-value]')?.value || '';
-
         const resultOption = (resultSelect?._formMenu || resultSelect?.querySelector('[data-form-select-menu]'))
             ?.querySelector(`[data-form-select-option][data-value="${CSS.escape(resultValue)}"]`);
-        const salesOption = salesValue
-            ? (salesSelect?._formMenu || salesSelect?.querySelector('[data-form-select-menu]'))
-                ?.querySelector(`[data-form-select-option][data-value="${CSS.escape(salesValue)}"]`)
-            : null;
 
-        const pendingRenewal = isPendingRenewal(current) ? current.renewal : null;
-        const renewalOutcome = resultOption?.dataset.renewalStatus || '';
-        const requiresSales = pendingRenewal
-            ? renewalOutcome === 'approved'
-            : (resultOption?.dataset.status || 'approved') === 'approved';
-        let valid = true;
         if (!resultValue) {
             resultSelect?.querySelector('[data-form-select-trigger]')?.classList.add('form-error');
-            valid = false;
-        }
-        if (!salesValue && requiresSales) {
-            salesSelect?.querySelector('[data-form-select-trigger]')?.classList.add('form-error');
-            valid = false;
-        }
-
-        if (!valid) {
-            showAppToast(
-                resultValue ? '審核通過需指派承接業務' : '請完成必填的審核欄位',
-                'error'
-            );
+            showAppToast('請選擇審核結果', 'error');
             focusFirstOpportunityError(form);
             return;
         }
 
+        const myId = String(actor.partnerId || '').trim();
+        const chain = getOpportunityReviewChain(current);
+        const myMember = chain.find((member) => member.partner_id === myId);
         const resultLabel = resultOption?.dataset.label || resultValue;
-        const nextSalesId = salesValue || current.oem_sales_id || '';
-        const salesLabel = salesOption?.dataset.label || salesValue || opportunitySalesName(current) || '';
-        const reviewPayload = {
+        const entryStatus = resultOption?.dataset.status || REVIEW_RESULT_STATUS[resultValue] || '';
+        const entry = {
+            reviewer_id: myId,
+            reviewer_name: String(getPartnersById().get(myId)?.name || '').trim(),
+            role: myMember?.role || actor.identity || '',
             result: resultValue,
             resultLabel,
-            sales: nextSalesId,
-            salesLabel,
+            status: entryStatus,
             note: String(note?.value || '').trim(),
             reviewedAt: formatDateTime(),
         };
 
-        let nextStatus = getBaseOpportunityStatus(current);
-        let nextStatusLabel = getStatusLabel(nextStatus);
-        let nextProtection = current.protection;
-        let nextRenewal = current.renewal || null;
-        let nextReview = current.review || null;
+        const pendingRenewal = isPendingRenewal(current) ? current.renewal : null;
 
+        // 續期：與商機同一套鏈上全員同時核決；通過延長保護期，不重產 Booking code
         if (pendingRenewal) {
+            const renewalOutcome = resultOption?.dataset.renewalStatus || '';
+            const renewalEntry = {
+                ...entry,
+                renewalStatus: renewalOutcome,
+            };
+            const prevRenewalReviews = Array.isArray(pendingRenewal.reviews) ? [...pendingRenewal.reviews] : [];
+            const nextRenewalReviews = prevRenewalReviews.filter(
+                (item) => String(item?.reviewer_id || '').trim() !== myId,
+            );
+            nextRenewalReviews.push(renewalEntry);
+
             const baseStatus = pendingRenewal.previousStatus || getBaseOpportunityStatus(current) || 'approved';
-            nextProtection = pendingRenewal.oldProtection || current.protection;
-            if (renewalOutcome === 'approved') {
-                nextStatus = resultOption?.dataset.status || 'approved';
-                nextStatusLabel = getStatusLabel(nextStatus);
-                nextProtection = pendingRenewal.newProtection
-                    || addDaysIso(RENEWAL_DAYS, parseIsoDate(pendingRenewal.oldProtection || current.protection));
-                nextRenewal = {
-                    ...pendingRenewal,
-                    status: 'approved',
-                    review: reviewPayload,
+            let nextStatus = baseStatus;
+            let nextProtection = pendingRenewal.oldProtection || current.protection;
+            let nextRenewal = {
+                ...pendingRenewal,
+                status: 'pending',
+                reviews: nextRenewalReviews,
+                review: null,
+            };
+
+            const draftRecord = {
+                ...current,
+                renewal: nextRenewal,
+            };
+            const renewalFinalized = allChainMembersReviewedRenewal(draftRecord);
+            if (renewalFinalized) {
+                const aggregatedOutcome = getAggregateRenewalOutcome(draftRecord) || 'closed';
+                const summaryReview = {
+                    result: aggregatedOutcome === 'approved' ? 'renewal_approved' : resultValue,
+                    resultLabel: aggregatedOutcome === 'approved'
+                        ? '續期通過'
+                        : (aggregatedOutcome === 'rejected' ? '續期退回補件' : '不同意續期'),
+                    sales: current.oem_sales_id || '',
+                    salesLabel: opportunitySalesName(current),
+                    note: '',
+                    reviewedAt: formatDateTime(),
                 };
-            } else if (renewalOutcome === 'rejected') {
-                nextStatus = baseStatus;
-                nextStatusLabel = getStatusLabel(baseStatus);
-                nextRenewal = {
-                    ...pendingRenewal,
-                    status: 'rejected',
-                    review: reviewPayload,
-                };
-            } else {
-                // closed／不同意續期：維持原商機狀態，不延長保護
-                nextStatus = baseStatus;
-                nextStatusLabel = getStatusLabel(baseStatus);
-                nextRenewal = {
-                    ...pendingRenewal,
-                    status: renewalOutcome || 'closed',
-                    review: reviewPayload,
-                };
+                if (aggregatedOutcome === 'approved') {
+                    nextStatus = 'approved';
+                    nextProtection = pendingRenewal.newProtection
+                        || addDaysIso(RENEWAL_DAYS, parseIsoDate(pendingRenewal.oldProtection || current.protection));
+                    nextRenewal = { ...nextRenewal, status: 'approved', review: summaryReview };
+                } else if (aggregatedOutcome === 'rejected') {
+                    nextRenewal = { ...nextRenewal, status: 'rejected', review: summaryReview };
+                } else {
+                    nextRenewal = { ...nextRenewal, status: 'closed', review: summaryReview };
+                }
             }
-            // 續期審核不覆寫原本商機審核紀錄
-            nextReview = current.review || null;
-        } else {
-            nextStatus = resultOption?.dataset.status || 'approved';
-            nextStatusLabel = resultOption?.dataset.statusLabel || getStatusLabel(nextStatus);
-            if (nextStatus === 'approved') {
-                nextProtection = current.protection !== '-' ? current.protection : addDaysIso(RENEWAL_DAYS);
-            }
-            nextReview = reviewPayload;
+
+            // 不改動 id 與 booking_code
+            const updatedRecord = {
+                ...current,
+                status: nextStatus,
+                statusLabel: getStatusLabel(nextStatus),
+                protection: protectionForStatus(nextStatus, nextProtection),
+                renewal: nextRenewal,
+            };
+            upsertOpportunity(updatedRecord);
+
+            const toast = renewalFinalized
+                ? (nextRenewal.status === 'approved'
+                    ? `鏈上全員通過續期，保護到期日已延長至 ${updatedRecord.protection}`
+                    : (nextRenewal.status === 'rejected'
+                        ? '續期鏈上審核已彙總：續期退回補件'
+                        : '續期鏈上審核已彙總：未通過續期，維持原狀態'))
+                : (prevRenewalReviews.some((item) => String(item?.reviewer_id || '').trim() === myId)
+                    ? `已更新我的續期審核：${resultLabel}`
+                    : `已送出我的續期審核：${resultLabel}`);
+            showAppToast(toast, 'success');
+            window.setTimeout(() => {
+                if (renewalFinalized) {
+                    window.location.href = page.dataset.listUrl || '/opportunities/';
+                    return;
+                }
+                renderReviewPage(getOpportunityById(current.id) || updatedRecord);
+            }, 550);
+            return;
         }
 
-        const wasReviewed = Boolean(current.review) && !isInReviewQueue(current);
-        const updated = upsertOpportunity({
+        const previousReviews = Array.isArray(current.reviews) ? [...current.reviews] : [];
+        const nextReviews = previousReviews.filter((item) => String(item?.reviewer_id || '').trim() !== myId);
+        nextReviews.push(entry);
+
+        let nextRecord = {
             ...current,
-            status: nextStatus,
-            statusLabel: nextStatusLabel,
-            protection: protectionForStatus(nextStatus, nextProtection),
-            renewal: nextRenewal,
-            oem_sales_id: nextSalesId || current.oem_sales_id || '',
-            review: nextReview,
-        });
+            reviews: nextReviews,
+            review: null,
+            status: 'reviewing',
+            statusLabel: getStatusLabel('reviewing'),
+        };
 
-        delete page.dataset.reviewEditing;
-        showAppToast(wasReviewed ? `已更新審核：${resultLabel}` : `已送出審核：${resultLabel}`, 'success');
+        const finalized = allChainMembersReviewed(nextRecord);
+        let replaceId = '';
+        if (finalized) {
+            const aggregated = getAggregateReviewStatus(nextRecord);
+            nextRecord.status = aggregated || 'not_passed';
+            nextRecord.statusLabel = getStatusLabel(nextRecord.status);
+            nextRecord.review = {
+                result: aggregated === 'approved' ? 'approved' : (entry.result || ''),
+                resultLabel: aggregated === 'approved' ? '審核通過' : (getStatusLabel(nextRecord.status) || entry.resultLabel),
+                sales: current.oem_sales_id || '',
+                salesLabel: opportunitySalesName(current),
+                note: '',
+                reviewedAt: formatDateTime(),
+                bookingCode: '',
+            };
+
+            if (aggregated === 'approved') {
+                nextRecord.protection = protectionForStatus(
+                    'approved',
+                    current.protection !== '-' ? current.protection : addDaysIso(RENEWAL_DAYS),
+                );
+                if (!hasOfficialBookingCode(nextRecord)) {
+                    const bookingCode = createOpportunityId();
+                    replaceId = nextRecord.id;
+                    nextRecord = {
+                        ...nextRecord,
+                        id: bookingCode,
+                        booking_code: bookingCode,
+                        review: {
+                            ...nextRecord.review,
+                            bookingCode,
+                        },
+                    };
+                }
+            } else {
+                nextRecord.protection = '-';
+                // 未全員通過：不產正式編號；保留追蹤號
+                if (!hasOfficialBookingCode(nextRecord)) {
+                    nextRecord.booking_code = '';
+                }
+            }
+        }
+
+        upsertOpportunity(nextRecord, { replaceId });
+        const toast = finalized
+            ? (nextRecord.status === 'approved'
+                ? `鏈上全員通過，已產生編號 ${nextRecord.booking_code || nextRecord.id}`
+                : `鏈上審核已彙總：${nextRecord.statusLabel}`)
+            : (previousReviews.some((item) => String(item?.reviewer_id || '').trim() === myId)
+                ? `已更新我的審核：${resultLabel}`
+                : `已送出我的審核：${resultLabel}`);
+        showAppToast(toast, 'success');
         window.setTimeout(() => {
-            window.location.href = page.dataset.listUrl || '/opportunities/';
+            const listUrl = page.dataset.listUrl || '/opportunities/';
+            if (finalized) {
+                window.location.href = listUrl;
+                return;
+            }
+            // 尚未全員審完：留在頁面刷新進度；若 id 未變則重繪
+            renderReviewPage(getOpportunityById(nextRecord.id) || nextRecord);
         }, 550);
-
-        return updated;
     });
 }
 
@@ -3270,15 +4010,19 @@ function showCreateReviewResult(review, status, recordId = '') {
         }
     };
 
-    setText('[data-create-review-result-label]', review.resultLabel);
-    setText('[data-create-review-status-label]', getStatusLabel(status));
-    setText('[data-create-review-sales-label]', review.salesLabel);
-    setText('[data-create-review-note]', review.note || '-');
+    const id = recordId || getQueryParam('id') || '';
+    const record = id ? getOpportunityById(id) : null;
+    const displayStatus = record ? getDisplayStatus(record) : status;
+    setText('[data-create-review-status-label]', getStatusLabel(displayStatus || status));
+    setText('[data-create-review-sales-label]', review.salesLabel || opportunitySalesName(record));
+    renderReviewEntries(
+        panel.querySelector('[data-create-review-entries]'),
+        collectReviewEntries(record, review),
+    );
 
     const hint = panel.querySelector('[data-create-review-resubmit-hint]');
-    const canReview = typeof app().roleCan === 'function' && app().roleCan('opportunity.review');
-    const id = recordId || getQueryParam('id') || '';
-    const showEditReview = Boolean(canReview && id && review && status === 'rejected');
+    // 核決改在 /opportunities/review 由鏈上成員處理；補件頁只顯示結果、不提供修改審核
+    const showEditReview = false;
 
     if (isEditing && showEditReview) {
         panel.hidden = true;
@@ -3333,25 +4077,24 @@ function showCreateReviewResult(review, status, recordId = '') {
     }
 
     panel.hidden = false;
+    const isResubmit = isResubmittableStatus(status);
     if (hint) {
-        hint.hidden = status !== 'rejected' || showEditReview;
+        hint.hidden = !isResubmit || showEditReview;
     }
     if (editPanel) {
         editPanel.hidden = true;
     }
     if (asideHint) {
         asideHint.hidden = false;
-        if (status === 'rejected') {
-            asideHint.textContent = showEditReview
-                ? '可查看退回原因，並以「修改審核」更新審核結果。'
-                : '請依審核備註修正資料後再次確認送出，送出後會回到「審核中」。';
+        if (isResubmit) {
+            asideHint.textContent = '請依審核備註修正資料後再次確認送出，送出後會回到「審核中」。';
         }
     }
     if (submitBtn) {
         submitBtn.hidden = showEditReview;
     }
     if (saveDraftBtn) {
-        saveDraftBtn.hidden = status === 'rejected';
+        saveDraftBtn.hidden = isResubmit;
     }
     if (updateReviewBtn) {
         updateReviewBtn.hidden = true;
@@ -3369,77 +4112,13 @@ function showCreateReviewResult(review, status, recordId = '') {
 
 function applyCreateReviewUpdate(recordId) {
     const form = document.querySelector('[data-opportunity-form]');
-    const editPanel = document.querySelector('[data-create-review-edit]');
-    const current = getOpportunityById(recordId);
-    if (!form || !editPanel || !current) {
+    if (!form) {
         return;
     }
-
-    if (typeof app().roleCan === 'function' && !app().roleCan('opportunity.review')) {
-        showAppToast('目前角色無法修改審核', 'error');
-        return;
-    }
-
-    editPanel.querySelectorAll('.form-error').forEach((el) => el.classList.remove('form-error'));
-
-    const resultSelect = editPanel.querySelector('[data-create-review-result-select]');
-    const salesSelect = editPanel.querySelector('[data-create-review-sales-select]');
-    const note = editPanel.querySelector('[data-create-review-note-input]');
-    const resultValue = resultSelect?.querySelector('[data-form-select-value]')?.value || '';
-    const salesValue = salesSelect?.querySelector('[data-form-select-value]')?.value || '';
-
-    const resultOption = (resultSelect?._formMenu || resultSelect?.querySelector('[data-form-select-menu]'))
-        ?.querySelector(`[data-form-select-option][data-value="${CSS.escape(resultValue)}"]`);
-    const salesOption = salesValue
-        ? (salesSelect?._formMenu || salesSelect?.querySelector('[data-form-select-menu]'))
-            ?.querySelector(`[data-form-select-option][data-value="${CSS.escape(salesValue)}"]`)
-        : null;
-
-    let valid = true;
-    if (!resultValue) {
-        resultSelect?.querySelector('[data-form-select-trigger]')?.classList.add('form-error');
-        valid = false;
-    }
-    if (!salesValue && (resultOption?.dataset.status || 'approved') === 'approved') {
-        salesSelect?.querySelector('[data-form-select-trigger]')?.classList.add('form-error');
-        valid = false;
-    }
-    if (!valid) {
-        showAppToast(resultValue ? '審核通過需指派承接業務' : '請完成必填的審核欄位', 'error');
-        return;
-    }
-
-    const nextStatus = resultOption?.dataset.status || 'approved';
-    const nextStatusLabel = resultOption?.dataset.statusLabel || getStatusLabel(nextStatus);
-    const resultLabel = resultOption?.dataset.label || resultValue;
-    const salesLabel = salesOption?.dataset.label || salesValue;
-
-    let nextProtection = current.protection;
-    if (nextStatus === 'approved') {
-        nextProtection = current.protection !== '-' ? current.protection : addDaysIso(RENEWAL_DAYS);
-    }
-
-    upsertOpportunity({
-        ...current,
-        status: nextStatus,
-        statusLabel: nextStatusLabel,
-        protection: protectionForStatus(nextStatus, nextProtection),
-        oem_sales_id: salesValue,
-        review: {
-            result: resultValue,
-            resultLabel,
-            sales: salesValue,
-            salesLabel,
-            note: String(note?.value || '').trim(),
-            reviewedAt: formatDateTime(),
-        },
-    });
-
-    delete form.dataset.createReviewEditing;
-    showAppToast(`已更新審核：${resultLabel}`, 'success');
+    showAppToast('請至商機審核頁由審核鏈成員處理', 'error');
     window.setTimeout(() => {
-        window.location.href = form.dataset.listUrl || '/opportunities/';
-    }, 550);
+        window.location.href = `${form.dataset.reviewUrl || '/opportunities/review/'}?id=${encodeURIComponent(recordId)}`;
+    }, 500);
 }
 
 function initOpportunityForm() {
@@ -3500,17 +4179,12 @@ function initOpportunityForm() {
             if (asideTitle) {
                 asideTitle.textContent = '退回補件';
             }
-            const canReview = typeof app().roleCan === 'function' && app().roleCan('opportunity.review');
             if (asideHint) {
-                asideHint.textContent = canReview
-                    ? '可查看退回原因，並以「修改審核」更新審核結果。'
-                    : '請依審核備註修正資料後再次確認送出，送出後會回到「審核中」。';
+                asideHint.textContent = '請依審核備註修正資料後再次確認送出，送出後會回到「審核中」。';
             }
             if (submitLabel) {
                 submitLabel.textContent = '再次送出';
-                if (canReview) {
-                    submitLabel.hidden = true;
-                }
+                submitLabel.hidden = false;
             }
             if (saveDraftBtn) {
                 saveDraftBtn.hidden = true;
@@ -3549,8 +4223,8 @@ function initOpportunityForm() {
             return;
         }
 
-        if (record.status !== 'rejected') {
-            showAppToast('僅退回補件的商機可由此編輯', 'error');
+        if (!isResubmittableStatus(record.status)) {
+            showAppToast('僅退回補件或未通過的商機可由此編輯', 'error');
             const reviewUrl = opportunityForm.dataset.reviewUrl || '/opportunities/review/';
             window.setTimeout(() => {
                 window.location.href = `${reviewUrl}?id=${encodeURIComponent(activeRecordId)}`;
@@ -3607,15 +4281,17 @@ function initOpportunityForm() {
 
             const actor = getPreviewActor();
             const existingDraft = getOpportunityDraft(activeDraftId);
+            const oemSalesId = resolveFormOemSalesId(data, existingDraft, actor);
             upsertOpportunityDraft({
                 id: activeDraftId,
                 status: 'draft',
                 updatedAt: new Date().toISOString(),
                 createdAt: existingDraft?.createdAt || formatDateTime(),
                 created_by: existingDraft?.created_by || previewActorKey(actor),
-                oem_sales_id: resolveFormOemSalesId(data, existingDraft, actor),
+                oem_sales_id: oemSalesId,
+                review_chain: resolveOemReviewChain(oemSalesId),
                 dealer: existingDraft?.dealer || (isDealerIdentity(actor.identity)
-                    ? (actor.identity === 'dealer_overseas' ? 'overseas' : 'tw')
+                    ? (isOverseasPartnerIdentity(actor.identity) ? 'overseas' : 'tw')
                     : 'oem'),
                 data,
             });
@@ -3640,23 +4316,42 @@ function initOpportunityForm() {
             const existingDraft = activeDraftId ? getOpportunityDraft(activeDraftId) : null;
             const actor = getPreviewActor();
             const createdAt = existing?.submittedAt || existing?.createdAt || existingDraft?.createdAt || formatDateTime();
+            const oemSalesId = resolveFormOemSalesId(data, existing, actor);
+            if (!oemSalesId) {
+                validateOpportunityForm(opportunityForm);
+                focusFirstOpportunityError(opportunityForm);
+                showAppToast('請先選擇原廠業務 Email', 'error');
+                return;
+            }
+            const reviewChain = resolveOemReviewChain(oemSalesId);
+            if (!reviewChain.length) {
+                showAppToast('找不到對應的審核鏈成員，請重新選擇原廠業務', 'error');
+                return;
+            }
+            // 送出／再送：強制 T 追蹤號；正式 Booking code 等鏈上全員通過後才產
+            const existingId = String(activeRecordId || existing?.id || '').trim();
+            const reusePendingId = /^T\d+/i.test(existingId) ? existingId : undefined;
             const record = formDataToRecord(data, {
-                id: activeRecordId || undefined,
+                id: reusePendingId,
                 status: 'reviewing',
                 amount: existing?.amount || '-',
                 amountValue: existing?.amountValue || 0,
                 dealer: existing?.dealer || (isDealerIdentity(actor.identity)
-                    ? (actor.identity === 'dealer_overseas' ? 'overseas' : 'tw')
+                    ? (isOverseasPartnerIdentity(actor.identity) ? 'overseas' : 'tw')
                     : 'oem'),
-                protection: existing?.protection || '-',
-                booking_code: existing?.booking_code || activeRecordId || undefined,
-                review: existing?.review || null,
+                protection: '-',
+                booking_code: '',
+                review: null,
+                reviews: [],
                 submittedAt: createdAt,
                 created_by: existing?.created_by || previewActorKey(actor),
-                oem_sales_id: resolveFormOemSalesId(data, existing, actor),
+                oem_sales_id: oemSalesId,
+                review_chain: reviewChain,
             });
 
-            upsertOpportunity(record);
+            const replaceId = existingId && existingId !== record.id ? existingId : '';
+            upsertOpportunity(record, { replaceId });
+            activeRecordId = record.id;
 
             if (activeDraftId) {
                 removeOpportunityDraft(activeDraftId);
@@ -3848,12 +4543,14 @@ function initRenewPage() {
 
         const nextProtection = updateNewProtection();
         const baseStatus = getBaseOpportunityStatus(record) || record.status || 'approved';
+        const chain = getOpportunityReviewChain(record);
         upsertOpportunity({
             ...record,
-            // 商機狀態與續期狀態分開：不改寫為 renewing
+            // 商機狀態與續期狀態分開：不改寫為 renewing；保留原 id 與 booking_code
             status: baseStatus,
             statusLabel: getStatusLabel(baseStatus),
             protection: oldProtection,
+            review_chain: chain,
             renewal: (() => {
                 const attachments = readAttachmentsFromUpload(form);
                 return {
@@ -3866,6 +4563,7 @@ function initRenewPage() {
                     attachment: attachments[0] || null,
                     submittedAt: formatDateTime(),
                     status: 'pending',
+                    reviews: [],
                     review: null,
                 };
             })(),
@@ -3878,7 +4576,7 @@ function initRenewPage() {
 
 document.querySelectorAll('[data-opp-row]').forEach((row) => {
     if (!row.dataset.oppId) {
-        const idCell = row.children[0];
+        const idCell = row.querySelector('[data-opp-id-cell]') || row.children[5];
         if (idCell) {
             row.dataset.oppId = idCell.textContent.trim();
         }

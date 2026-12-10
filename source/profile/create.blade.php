@@ -400,7 +400,7 @@ title: 新增帳號
                                 </div>
                             </div>
                             <p class="text-cb3 text-gray3">
-                                儲存後會自動產生會員編號。請將登入密碼告知對方。可直接設為已核准並指定身分權限、等級與綁定。
+                                儲存後會自動產生會員編號。請將登入密碼告知對方。可直接設為已核准並指定身分權限與綁定（經銷才需選等級）。
                             </p>
                             <div class="self-stretch inline-flex flex-col gap-2 pt-1">
                                 <button type="submit" class="btn-primary w-full h-11" data-requires="profile.manage">建立帳號</button>

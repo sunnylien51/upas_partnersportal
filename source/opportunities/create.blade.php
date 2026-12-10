@@ -69,28 +69,44 @@ title: 新增商機
                                 </div>
                             </section>
 
-                            {{-- 表單用手填業務姓名；正式承接歸屬僅總管審核下拉指派 --}}
+                            {{-- 原廠業務改 email 下拉；依所選往上展開 1～3 人審核鏈 --}}
                             <section class="card-panel flex-1 gap-4" data-opp-oem-section>
                                 <div class="self-stretch inline-flex items-center gap-3">
                                     <span class="section-accent" aria-hidden="true"></span>
                                     <h2 class="text-ch5 text-gray5">原廠負責資訊</h2>
                                 </div>
 
-                                <label class="form-field">
+                                <div class="form-field" data-opp-oem-sales-field>
                                     <span class="form-label">
                                         <span class="text-red">*</span>
                                         <span>原廠業務</span>
                                     </span>
-                                    <input
-                                        type="text"
-                                        name="oem_sales"
-                                        class="form-input"
-                                        placeholder="請輸入業務姓名"
-                                        required
-                                        data-opp-oem-sales-input
-                                    >
-                                    <p class="text-cb3 text-gray3">請填寫業務姓名；正式承接歸屬由總管理者審核時指派。</p>
-                                </label>
+                                    <div class="form-select self-stretch w-full" data-form-select data-required data-opp-oem-sales-select>
+                                        <input type="hidden" name="oem_sales_id" value="" data-form-select-value data-opp-oem-sales-id>
+                                        <button type="button" class="form-select-trigger" data-form-select-trigger aria-haspopup="listbox" aria-expanded="false">
+                                            <span class="is-placeholder" data-form-select-label>請選擇原廠業務 Email</span>
+                                            <i data-lucide="chevron-down" class="w-4 h-4 text-gray4 shrink-0"></i>
+                                        </button>
+                                        <div class="form-select-menu" data-form-select-menu hidden role="listbox">
+                                            <button type="button" class="form-select-option is-selected" role="option" data-form-select-option data-value="" data-label="請選擇原廠業務 Email">請選擇原廠業務 Email</button>
+                                            @foreach ($oemStaffOptions as $option)
+                                                <button
+                                                    type="button"
+                                                    class="form-select-option"
+                                                    role="option"
+                                                    data-form-select-option
+                                                    data-value="{{ $option['value'] }}"
+                                                    data-label="{{ $option['label'] }}"
+                                                    data-oem-email="{{ $option['email'] }}"
+                                                    data-oem-identity="{{ $option['identity'] }}"
+                                                >
+                                                    {{ $option['label'] }}
+                                                </button>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                    <p class="text-cb3 text-gray3">必選。送出後會依所選人員展開內部審核鏈。</p>
+                                </div>
                             </section>
                         </div>
 
@@ -319,10 +335,9 @@ title: 新增商機
                             <div class="self-stretch flex flex-col gap-3" data-create-review-result hidden>
                                 @include('_components.review-result-summary', [
                                     'title' => '審核結果',
-                                    'resultBind' => 'data-create-review-result-label',
                                     'statusBind' => 'data-create-review-status-label',
                                     'salesBind' => 'data-create-review-sales-label',
-                                    'noteBind' => 'data-create-review-note',
+                                    'entriesBind' => 'data-create-review-entries',
                                 ])
                                 <p class="text-cb3 text-brand2" data-create-review-resubmit-hint hidden>
                                     此商機已退回補件，請修正後再次確認送出。
@@ -438,48 +453,8 @@ title: 新增商機
     <script type="application/json" id="opportunity-status-labels">
         {!! json_encode($statusLabels, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!}
     </script>
+    <script type="application/json" id="oem-staff-options">
+        {!! json_encode($oemStaffOptions, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!}
+    </script>
 @endsection
 
-@push('scripts')
-<script>
-(function () {
-    var NOTICE = '原廠將於3天內於系統內通知審核結果，請登入系統查看。';
-    var form = document.querySelector('[data-opportunity-form]');
-    if (!form || window.__upasSubmitNoticeBound) {
-        return;
-    }
-    window.__upasSubmitNoticeBound = true;
-
-    function showNotice() {
-        if (document.querySelector('[data-submit-review-notice]')) {
-            return;
-        }
-        window.__upasSubmitNoticeShown = true;
-        var host = document.createElement('div');
-        host.setAttribute('data-submit-review-notice', '');
-        host.setAttribute('role', 'dialog');
-        host.setAttribute('aria-modal', 'true');
-        host.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(23,23,23,.45);padding:24px;';
-        host.innerHTML = '<div style="width:100%;max-width:28rem;background:#fff;border-radius:14px;padding:24px;box-shadow:0 12px 40px rgba(0,0,0,.12);">'
-            + '<p style="font-size:16px;font-weight:600;margin:0 0 8px;color:#171717;">已送出，商機進入審核中</p>'
-            + '<p style="font-size:14px;color:#666;line-height:1.7;margin:0 0 20px;">' + NOTICE + '</p>'
-            + '<button type="button" class="btn-primary w-full h-11" data-notice-ok>確定</button>'
-            + '</div>';
-        document.body.appendChild(host);
-        host.querySelector('[data-notice-ok]').addEventListener('click', function () {
-            window.location.href = form.getAttribute('data-list-url') || 'opportunities/';
-        });
-    }
-
-    document.addEventListener('click', function (event) {
-        var btn = event.target.closest('[data-create-submit-label]');
-        if (!btn || !form.contains(btn)) {
-            return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        showNotice();
-    }, true);
-})();
-</script>
-@endpush

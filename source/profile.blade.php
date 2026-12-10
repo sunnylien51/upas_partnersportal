@@ -25,6 +25,8 @@ title: 夥伴管理
         ['value' => 'oem', 'label' => '原廠業務', 'identities' => ['oem_director', 'oem_manager', 'oem_sales']],
         ['value' => 'dealer_overseas', 'label' => '海外經銷商', 'identities' => ['dealer_overseas']],
         ['value' => 'dealer_tw', 'label' => '國內經銷商', 'identities' => ['dealer_tw']],
+        ['value' => 'agent_tw', 'label' => '台灣代理商', 'identities' => ['agent_tw']],
+        ['value' => 'agent_overseas', 'label' => '海外代理商', 'identities' => ['agent_overseas']],
     ];
 
     $countryLabels = [];
@@ -52,7 +54,7 @@ title: 夥伴管理
         ['key' => 'rejected', 'label' => '已退回', 'count' => $statusCounts['rejected'], 'tone' => 'danger'],
     ];
 
-    $isDealerIdentity = function ($identity) {
+    $needsLevelIdentity = function ($identity) {
         return in_array($identity, ['dealer_tw', 'dealer_overseas'], true);
     };
 
@@ -163,7 +165,7 @@ title: 夥伴管理
                                         $countryLabel = $countryLabels[$item['country']] ?? $item['country'];
                                         $identity = $item['identity'] ?? '';
                                         $level = $item['level'] ?? '';
-                                        $levelLabel = ($item['status'] === 'approved' && $isDealerIdentity($identity) && $level)
+                                        $levelLabel = ($item['status'] === 'approved' && $needsLevelIdentity($identity) && $level)
                                             ? ($levelLabels[$level] ?? $level)
                                             : '';
                                         $identityLabel = $identityLabels[$identity] ?? '';

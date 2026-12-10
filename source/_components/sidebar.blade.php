@@ -21,23 +21,18 @@
     </div>
 
     <div class="self-stretch flex flex-col items-stretch">
-        {{-- 演示用：客人看總管／非總管；工程師用 ?roles=full 或雙擊「演示用」開詳細身分 --}}
+        {{-- 預覽身分權限切換 --}}
         <div class="role-preview role-preview--sidebar self-stretch px-6 pb-4 text-left" data-role-preview>
             <div class="flex items-center justify-start gap-2 mb-2">
                 <span class="text-[12px] font-medium tracking-[0.06em] text-gray4">預覽身分權限</span>
-                <button type="button" class="role-preview-badge" data-role-mode-badge title="雙擊切換工程師詳細身分">演示用</button>
             </div>
-            <div class="role-preview-switch role-preview-switch--sidebar justify-start" data-role-mode="simple" role="group" aria-label="預覽身分權限">
-                <button type="button" class="role-preview-btn is-active" data-role-switch="admin" data-role-group="admin" aria-pressed="true">總管</button>
-                <button type="button" class="role-preview-btn" data-role-switch="dealer_tw" data-role-group="non_admin" aria-pressed="false">非總管</button>
-            </div>
-            <div class="role-preview-switch role-preview-switch--sidebar role-preview-switch--full justify-start" data-role-mode="full" hidden role="group" aria-label="工程師預覽身分權限">
+            <div class="role-preview-switch role-preview-switch--sidebar role-preview-switch--full justify-start" role="group" aria-label="預覽身分權限">
                 <button type="button" class="role-preview-btn is-active" data-role-switch="admin" aria-pressed="true">總管</button>
                 <button type="button" class="role-preview-btn" data-role-switch="sysadmin" aria-pressed="false" title="系統管理員">系統</button>
-                <button type="button" class="role-preview-btn" data-role-switch="oem_manager" aria-pressed="false">主管</button>
-                <button type="button" class="role-preview-btn" data-role-switch="oem_sales" aria-pressed="false">業務</button>
-                <button type="button" class="role-preview-btn" data-role-switch="dealer_tw" aria-pressed="false">國內</button>
-                <button type="button" class="role-preview-btn" data-role-switch="dealer_overseas" aria-pressed="false">海外</button>
+                <button type="button" class="role-preview-btn" data-role-switch="oem_director" aria-pressed="false" title="原廠高階主管">高階主管</button>
+                <button type="button" class="role-preview-btn" data-role-switch="oem_manager" aria-pressed="false" title="原廠業務主管">主管</button>
+                <button type="button" class="role-preview-btn" data-role-switch="oem_sales" aria-pressed="false" title="原廠業務">業務</button>
+                <button type="button" class="role-preview-btn" data-role-switch="dealer_tw" aria-pressed="false" title="經銷商／代理商">經銷代理</button>
             </div>
         </div>
 

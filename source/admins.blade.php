@@ -80,6 +80,7 @@ title: 系統管理
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2">
+                        <a href="{{ site_href($page, '/admins/products') }}" class="btn-secondary" data-requires="opportunity.product.manage">專案產品</a>
                         <a href="{{ site_href($page, '/admins/create') }}" class="btn-primary" data-requires="admin.manage">新增帳號</a>
                     </div>
                 </div>

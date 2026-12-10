@@ -31,5 +31,11 @@
     <script type="application/json" id="system-admins-seed">
         {!! json_encode($page->systemAdmins ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!}
     </script>
+    <script type="application/json" id="opportunity-products-seed">
+        {!! json_encode($page->opportunityProducts ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!}
+    </script>
+    <script type="application/json" id="opportunity-unit-ranges-seed">
+        {!! json_encode($page->opportunityUnitRanges ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!}
+    </script>
 </body>
 </html>

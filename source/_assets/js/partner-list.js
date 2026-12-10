@@ -149,6 +149,15 @@ function catalogMaps() {
 }
 
 function isDealerIdentity(identity) {
+    // 經銷＋代理：指派業務／統編提醒／商機權限比照
+    return identity === 'dealer_tw'
+        || identity === 'dealer_overseas'
+        || identity === 'agent_tw'
+        || identity === 'agent_overseas';
+}
+
+function needsLevelIdentity(identity) {
+    // 會員等級僅經銷；代理商不設等級
     return identity === 'dealer_tw' || identity === 'dealer_overseas';
 }
 
@@ -201,7 +210,7 @@ function identityFilterMatch(filterValue, identity, maps) {
 function levelDisplay(partner, maps) {
     const identity = partner.identity || '';
     const level = partner.level || '';
-    if (partner.status === 'approved' && isDealerIdentity(identity) && level) {
+    if (partner.status === 'approved' && needsLevelIdentity(identity) && level) {
         return {
             value: level,
             label: maps.levels[level] || level,
@@ -757,7 +766,7 @@ function validatePartnerForm(form) {
             valid = false;
         }
 
-        if (requiresApprovalFields && isDealerIdentity(identity)) {
+        if (requiresApprovalFields && needsLevelIdentity(identity)) {
             const levelSelect = form.querySelector('[data-partner-level-select]');
             if (!form.querySelector('[name="level"]')?.value) {
                 levelSelect?.querySelector('[data-form-select-trigger]')?.classList.add('form-error');
@@ -806,6 +815,7 @@ function syncPartnerReviewFields(form) {
     const identity = form.querySelector('[name="identity"]:checked')?.value || '';
     const status = form.querySelector('[name="status"]')?.value || '';
     const isDealer = isDealerIdentity(identity);
+    const needsLevel = needsLevelIdentity(identity);
     const needsManager = needsManagerIdentity(identity);
     const isOem = isOemStaffIdentity(identity);
 
@@ -819,7 +829,7 @@ function syncPartnerReviewFields(form) {
     const identityRequired = form.querySelector('[data-partner-identity-required]');
     const managerSelect = form.querySelector('[data-partner-manager-select]');
 
-    if (levelField) levelField.hidden = !isDealer;
+    if (levelField) levelField.hidden = !needsLevel;
     if (salesField) salesField.hidden = !isDealer;
     if (assignedSalesField) assignedSalesField.hidden = !isDealer;
     if (managerField) managerField.hidden = !needsManager;
@@ -852,7 +862,7 @@ function syncPartnerReviewFields(form) {
         }
     }
 
-    if (!isDealer) {
+    if (!needsLevel) {
         setFormSelectByValue(form.querySelector('[data-partner-level-select]'), '');
     }
 
@@ -1017,7 +1027,7 @@ function bindPartnerEditForm(form) {
             ...partner,
             id: form.querySelector('[name="id"]')?.value || partner.id,
             identity,
-            level: isDealerIdentity(identity) ? (form.querySelector('[name="level"]')?.value || '') : '',
+            level: needsLevelIdentity(identity) ? (form.querySelector('[name="level"]')?.value || '') : '',
             oem_sales: form.querySelector('[name="oem_sales"]')?.value.trim() || '',
             assigned_sales_id: isDealerIdentity(identity) ? (form.querySelector('[name="assigned_sales_id"]')?.value || '') : '',
             manager_id: needsManagerIdentity(identity) ? (form.querySelector('[name="manager_id"]')?.value || '') : '',
@@ -1052,7 +1062,7 @@ function collectPartnerPayload(form, { requireIdentity = false } = {}) {
 
     return {
         identity: requireIdentity || identity ? identity : '',
-        level: isDealerIdentity(identity) ? (form.querySelector('[name="level"]')?.value || '') : '',
+        level: needsLevelIdentity(identity) ? (form.querySelector('[name="level"]')?.value || '') : '',
         oem_sales: form.querySelector('[name="oem_sales"]')?.value.trim() || '',
         assigned_sales_id: isDealerIdentity(identity) ? (form.querySelector('[name="assigned_sales_id"]')?.value || '') : '',
         manager_id: needsManagerIdentity(identity) ? (form.querySelector('[name="manager_id"]')?.value || '') : '',

@@ -157,7 +157,7 @@ title: 商機續期申請
                         <span class="section-accent" aria-hidden="true"></span>
                         <h2 class="text-ch5 text-gray5">確認送出</h2>
                     </div>
-                    <p class="text-cb3 text-gray3">請確認以下續期內容。送出後將進入「續期審核中」，管理者核准後才會延長保護到期日。</p>
+                    <p class="text-cb3 text-gray3">請確認以下續期內容。送出後將進入「續期審核中」，審核鏈全員核准後才會延長保護到期日，原有編號不變。</p>
                     <div class="review-result-card">
                         <div class="review-result-row">
                             <span class="text-cb3 text-gray3 shrink-0">延長期限</span>
