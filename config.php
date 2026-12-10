@@ -1075,7 +1075,7 @@ HTML,
         ['name' => 'contact_email', 'label' => '客戶主要聯絡人信箱', 'placeholder' => 'name@customer.com', 'type' => 'email'],
     ],
     'opportunityKeyManFields' => [
-        ['name' => 'keyman_name', 'label' => '其他關係人資訊(經銷商/重要Key Man...etc)', 'placeholder' => '請填寫其他關係人資訊', 'type' => 'text'],
+        ['name' => 'keyman_name', 'label' => '其他關係人資訊', 'placeholder' => '請填寫經銷商/重要Key Man...etc其他關係人資訊', 'type' => 'text'],
         ['name' => 'keyman_phone', 'label' => '其他關係人聯絡電話', 'placeholder' => '請輸入電話或分機', 'type' => 'tel'],
         ['name' => 'keyman_email', 'label' => '其他關係人email', 'placeholder' => 'name@customer.com', 'type' => 'email'],
     ],
