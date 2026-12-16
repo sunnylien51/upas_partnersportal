@@ -159,13 +159,13 @@ title: 新增帳號
                                 <span class="form-label">
                                     <span>主要業務窗口</span>
                                 </span>
-                                <p class="text-cb3 text-gray3">僅供參考；不影響商機歸屬，商機由總管理者審核時指派承接業務。</p>
+                                <p class="text-cb3 text-gray3">註冊時由申請人填寫，僅供審核參考，不影響商機歸屬。</p>
                                 <input type="text" name="oem_sales" class="form-input" value="" placeholder="例如：林佳穎">
                             </label>
 
                             <div class="form-field" data-partner-assigned-sales-field hidden>
                                 <span class="form-label">所屬業務</span>
-                                <p class="text-cb3 text-gray3">僅供註冊紀錄，不影響審核。選定後才會出現在夥伴列表；未選顯示「—」。</p>
+                                <p class="text-cb3 text-gray3">僅供註冊紀錄，不影響審核；未選時夥伴列表該欄顯示「—」即可。</p>
                                 <div class="form-select" data-form-select data-partner-assigned-sales-select>
                                     <input type="hidden" name="assigned_sales_id" value="" data-form-select-value>
                                     <button type="button" class="form-select-trigger" data-form-select-trigger aria-haspopup="listbox" aria-expanded="false">
