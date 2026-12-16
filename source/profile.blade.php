@@ -24,7 +24,7 @@ title: 夥伴管理
     $identityFilters = $page->partnerIdentityFilters ?? [
         ['value' => 'oem', 'label' => '原廠業務', 'identities' => ['oem_director', 'oem_manager', 'oem_sales']],
         ['value' => 'dealer_overseas', 'label' => '海外經銷商', 'identities' => ['dealer_overseas']],
-        ['value' => 'dealer_tw', 'label' => '國內經銷商', 'identities' => ['dealer_tw']],
+        ['value' => 'dealer_tw', 'label' => '台灣經銷商', 'identities' => ['dealer_tw']],
         ['value' => 'agent_tw', 'label' => '台灣代理商', 'identities' => ['agent_tw']],
         ['value' => 'agent_overseas', 'label' => '海外代理商', 'identities' => ['agent_overseas']],
     ];

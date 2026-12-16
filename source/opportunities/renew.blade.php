@@ -19,6 +19,7 @@ title: 商機續期申請
         class="page-body"
         data-renew-page
         data-list-url="{{ site_href($page, '/opportunities') }}"
+        data-review-url="{{ site_href($page, '/opportunities/review') }}"
     >
         <div class="content-wrapper">
 

@@ -2,10 +2,10 @@ const STORAGE_KEY = 'upas-partners';
 const DELETED_KEY = 'upas-partners-deleted';
 
 const IDENTITY_LABEL = {
-    oem_director: '原廠高階主管',
+    oem_director: '原廠高階業務主管',
     oem_manager: '原廠業務主管',
     oem_sales: '原廠業務',
-    dealer_tw: '國內經銷商',
+    dealer_tw: '台灣經銷商',
     dealer_overseas: '海外經銷商',
     agent_tw: '台灣代理商',
     agent_overseas: '海外代理商',
@@ -227,7 +227,7 @@ if (page) {
     function renderTree() {
         const directors = working.filter((item) => item.identity === 'oem_director').sort(byName);
         if (!directors.length) {
-            treeEl.innerHTML = '<p class="text-cb3 text-gray3">尚無原廠高階主管。請先在夥伴管理指定身分權限。</p>';
+            treeEl.innerHTML = '<p class="text-cb3 text-gray3">尚無原廠高階業務主管。請先在夥伴管理指定身分權限。</p>';
             return;
         }
 

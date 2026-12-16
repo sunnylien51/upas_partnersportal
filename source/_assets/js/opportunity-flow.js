@@ -748,6 +748,36 @@ function isRejectedRenewal(record) {
     return record?.renewal?.status === 'rejected';
 }
 
+/** 退回補件／未通過／續期退回：僅報備者或承接業務可修改／再送 */
+function isOpportunityReporterOrSales(record, actor = getPreviewActor()) {
+    if (!record) {
+        return false;
+    }
+    const myId = previewActorKey(actor);
+    if (!myId) {
+        return false;
+    }
+    const createdBy = String(record.created_by || '').trim();
+    const oemSalesId = String(record.oem_sales_id || '').trim();
+    return (Boolean(createdBy) && createdBy === myId)
+        || (Boolean(oemSalesId) && oemSalesId === myId);
+}
+
+function canResubmitOpportunity(record, actor = getPreviewActor()) {
+    if (!record) {
+        return false;
+    }
+    const needsResubmit = isResubmittableStatus(getBaseOpportunityStatus(record))
+        || isRejectedRenewal(record);
+    if (!needsResubmit) {
+        return false;
+    }
+    if (typeof app().roleCan === 'function' && !app().roleCan('opportunity.create')) {
+        return false;
+    }
+    return isOpportunityReporterOrSales(record, actor);
+}
+
 function isRenewalReview(record) {
     return isPendingRenewal(record) || isRejectedRenewal(record);
 }
@@ -1044,6 +1074,17 @@ function canApplyRenewal(record) {
     }
 
     return isRejectedRenewal(record);
+}
+
+/** 續期申請：報備者與承接業務皆可送出（含續期退回後再送） */
+function canSubmitRenewalApplication(record, actor = getPreviewActor()) {
+    if (!canApplyRenewal(record)) {
+        return false;
+    }
+    if (typeof app().roleCan === 'function' && !app().roleCan('opportunity.create')) {
+        return false;
+    }
+    return isOpportunityReporterOrSales(record, actor);
 }
 
 function renewalPageUrl(id, meta = getListMeta()) {
@@ -2613,7 +2654,7 @@ function getRowMoreActions(row) {
             action: 'renew',
             label: '申請續期',
             icon: 'refresh-cw',
-            enabled: canApplyRenewal(record) && canManageOwn,
+            enabled: canSubmitRenewalApplication(record),
         },
     ];
 
@@ -2688,6 +2729,10 @@ async function handleRowMoreAction(row, action) {
 
     if (action === 'resubmit') {
         const record = getOpportunityById(id);
+        if (!canResubmitOpportunity(record)) {
+            showAppToast('僅報備者與承接業務可修改／再次送出', 'error');
+            return;
+        }
         if (isRejectedRenewal(record)) {
             window.location.href = renewalPageUrl(id, meta);
             return;
@@ -2750,6 +2795,11 @@ async function handleRowMoreAction(row, action) {
     }
 
     if (action === 'renew') {
+        const record = getOpportunityById(id);
+        if (!canSubmitRenewalApplication(record)) {
+            showAppToast('僅報備者與承接業務可申請續期', 'error');
+            return;
+        }
         const renewUrl = meta.renewUrl || '/opportunities/renew/';
         window.location.href = `${renewUrl}?id=${encodeURIComponent(id)}`;
         return;
@@ -2922,20 +2972,36 @@ function updateRowActions(row) {
         editBtn.hidden = !canCreate;
         editBtn.classList.toggle('is-role-hidden', !canCreate);
     } else if (isRejectedRenewal(record)) {
-        // 續期退回：先進入同一商機內容頁，再從「續期申請內容」編輯進續期補件
-        editBtn.href = reviewUrl;
-        editBtn.removeAttribute('data-requires');
-        editBtn.setAttribute('aria-label', `檢視 ${id}`);
-        editBtn.title = '檢視商機／續期補件';
-        editBtn.hidden = false;
-        editBtn.classList.remove('is-role-hidden');
-    } else if (isResubmittableStatus(status)) {
+        // 續期退回：有補件權限者進續期頁；其他人先進內容頁檢視
+        if (canResubmitOpportunity(record)) {
+            editBtn.href = renewalPageUrl(id, meta);
+            editBtn.removeAttribute('data-requires');
+            editBtn.setAttribute('aria-label', `續期補件 ${id}`);
+            editBtn.title = '續期補件';
+            editBtn.hidden = false;
+            editBtn.classList.remove('is-role-hidden');
+        } else {
+            editBtn.href = reviewUrl;
+            editBtn.removeAttribute('data-requires');
+            editBtn.setAttribute('aria-label', `檢視 ${id}`);
+            editBtn.title = '檢視商機／續期補件';
+            editBtn.hidden = false;
+            editBtn.classList.remove('is-role-hidden');
+        }
+    } else if (isResubmittableStatus(status) && canResubmitOpportunity(record)) {
         editBtn.href = `${createUrl}?id=${encodeURIComponent(id)}`;
         editBtn.removeAttribute('data-requires');
         editBtn.setAttribute('aria-label', `補件編輯 ${id}`);
         editBtn.title = '補件編輯';
-        editBtn.hidden = !canCreate;
-        editBtn.classList.toggle('is-role-hidden', !canCreate);
+        editBtn.hidden = false;
+        editBtn.classList.remove('is-role-hidden');
+    } else if (isResubmittableStatus(status)) {
+        editBtn.href = reviewUrl;
+        editBtn.removeAttribute('data-requires');
+        editBtn.setAttribute('aria-label', `檢視 ${id}`);
+        editBtn.title = '檢視商機';
+        editBtn.hidden = false;
+        editBtn.classList.remove('is-role-hidden');
     } else {
         editBtn.href = reviewUrl;
         editBtn.removeAttribute('data-requires');
@@ -3062,7 +3128,7 @@ function buildOpportunityListRow(record) {
         <div class="min-w-0 truncate text-eb2 text-gray5 uppercase" data-opp-id-cell>${opportunityDisplayId(record)}</div>
         <div class="min-w-0 whitespace-nowrap text-eb2 text-gray5 uppercase" data-opp-protection>${protectionForStatus(getBaseOpportunityStatus(record), record.protection)}</div>
         <div class="min-w-0 inline-flex items-center justify-end gap-1" data-opp-actions>
-            <a href="${isResubmittableStatus(getBaseOpportunityStatus(record)) && !isRejectedRenewal(record) ? `${meta.createUrl || '/opportunities/create/'}?id=${encodeURIComponent(record.id)}` : reviewUrl}" class="icon-action" data-opp-edit-action aria-label="編輯 ${record.id}" title="${isRejectedRenewal(record) ? '檢視商機／續期補件' : (isPendingRenewal(record) ? '檢視／審核續期' : (status === 'reviewing' ? '檢視／審核商機' : (isResubmittableStatus(status) ? '補件編輯' : '編輯商機')))}">
+            <a href="${reviewUrl}" class="icon-action" data-opp-edit-action aria-label="編輯 ${record.id}" title="編輯商機">
                 <i data-lucide="square-pen" class="w-4 h-4"></i>
             </a>
             <div class="row-more" data-row-more>
@@ -3377,9 +3443,7 @@ function renderReviewPage(record) {
 
         const renewalEdit = renewalBlock.querySelector('[data-review-renewal-edit]');
         if (renewalEdit) {
-            const canResubmitRenewal = isRejectedRenewal(record)
-                && typeof app().roleCan === 'function'
-                && app().roleCan('opportunity.create');
+            const canResubmitRenewal = canResubmitOpportunity(record);
             renewalEdit.hidden = !canResubmitRenewal;
             if (canResubmitRenewal) {
                 renewalEdit.href = `${page.dataset.renewUrl || '/opportunities/renew/'}?id=${encodeURIComponent(record.id)}`;
@@ -3647,10 +3711,7 @@ function renderReviewPage(record) {
     }
 
     if (resubmitLink) {
-        const canResubmit = (isResubmittableStatus(record.status) || isRejectedRenewal(record))
-            && typeof app().roleCan === 'function'
-            && app().roleCan('opportunity.create')
-            && !canReview;
+        const canResubmit = canResubmitOpportunity(record);
         resubmitLink.hidden = !canResubmit;
         if (isRejectedRenewal(record)) {
             resubmitLink.href = `${page.dataset.renewUrl || '/opportunities/renew/'}?id=${encodeURIComponent(record.id)}`;
@@ -3702,6 +3763,16 @@ window.syncOpportunityReviewUi = function syncOpportunityReviewUi() {
             denyOpportunityAccess(createForm.dataset.listUrl || '/opportunities/');
             return;
         }
+        if (recordId && isResubmittableStatus(record?.status) && !canResubmitOpportunity(record)) {
+            showAppToast('僅報備者與承接業務可修改／再次送出', 'error');
+            const fallbackUrl = createForm.dataset.reviewUrl
+                ? `${createForm.dataset.reviewUrl}?id=${encodeURIComponent(recordId)}`
+                : (createForm.dataset.listUrl || '/opportunities/');
+            window.setTimeout(() => {
+                window.location.href = fallbackUrl;
+            }, 700);
+            return;
+        }
         if (isResubmittableStatus(record?.status) && record.review) {
             showCreateReviewResult(record.review, record.status, recordId);
         } else {
@@ -3718,6 +3789,21 @@ window.syncOpportunityReviewUi = function syncOpportunityReviewUi() {
         const record = getOpportunityById(id);
         if (!record || !canViewOpportunity(record)) {
             denyOpportunityAccess(renewPage.dataset.listUrl || '/opportunities/');
+            return;
+        }
+        if (!canSubmitRenewalApplication(record)) {
+            showAppToast(
+                isRejectedRenewal(record)
+                    ? '僅報備者與承接業務可修改／再次送出'
+                    : '僅報備者與承接業務可申請續期',
+                'error',
+            );
+            const fallbackUrl = renewPage.dataset.reviewUrl
+                ? `${renewPage.dataset.reviewUrl}?id=${encodeURIComponent(id)}`
+                : (renewPage.dataset.listUrl || '/opportunities/');
+            window.setTimeout(() => {
+                window.location.href = fallbackUrl;
+            }, 700);
         }
     }
 };
@@ -3843,8 +3929,12 @@ function initReviewPage() {
                 };
                 if (aggregatedOutcome === 'approved') {
                     nextStatus = 'approved';
+                    // 續期：原到期日再 +90 天
                     nextProtection = pendingRenewal.newProtection
-                        || addDaysIso(RENEWAL_DAYS, parseIsoDate(pendingRenewal.oldProtection || current.protection));
+                        || addDaysIso(
+                            RENEWAL_DAYS,
+                            parseIsoDate(pendingRenewal.oldProtection || current.protection),
+                        );
                     nextRenewal = { ...nextRenewal, status: 'approved', review: summaryReview };
                 } else if (aggregatedOutcome === 'rejected') {
                     nextRenewal = { ...nextRenewal, status: 'rejected', review: summaryReview };
@@ -3912,10 +4002,8 @@ function initReviewPage() {
             };
 
             if (aggregated === 'approved') {
-                nextRecord.protection = protectionForStatus(
-                    'approved',
-                    current.protection !== '-' ? current.protection : addDaysIso(RENEWAL_DAYS),
-                );
+                // 原商機：審核成功當日 +90 天
+                nextRecord.protection = protectionForStatus('approved', addDaysIso(RENEWAL_DAYS));
                 if (!hasOfficialBookingCode(nextRecord)) {
                     const bookingCode = createOpportunityId();
                     replaceId = nextRecord.id;
@@ -4232,6 +4320,15 @@ function initOpportunityForm() {
             return;
         }
 
+        if (!canResubmitOpportunity(record)) {
+            showAppToast('僅報備者與承接業務可修改／再次送出', 'error');
+            const reviewUrl = opportunityForm.dataset.reviewUrl || '/opportunities/review/';
+            window.setTimeout(() => {
+                window.location.href = `${reviewUrl}?id=${encodeURIComponent(activeRecordId)}`;
+            }, 600);
+            return;
+        }
+
         applyOpportunityFormData(opportunityForm, catalogFormFallback(record));
         syncOpportunityOemSalesField(opportunityForm, record.oem_sales_id || '');
         showCreateReviewResult(record.review, record.status, activeRecordId);
@@ -4315,6 +4412,10 @@ function initOpportunityForm() {
             const existing = activeRecordId ? getOpportunityById(activeRecordId) : null;
             const existingDraft = activeDraftId ? getOpportunityDraft(activeDraftId) : null;
             const actor = getPreviewActor();
+            if (existing && isResubmittableStatus(existing.status) && !canResubmitOpportunity(existing, actor)) {
+                showAppToast('僅報備者與承接業務可修改／再次送出', 'error');
+                return;
+            }
             const createdAt = existing?.submittedAt || existing?.createdAt || existingDraft?.createdAt || formatDateTime();
             const oemSalesId = resolveFormOemSalesId(data, existing, actor);
             if (!oemSalesId) {
@@ -4405,6 +4506,20 @@ function initRenewPage() {
         showAppToast('此商機目前無法申請續期', 'error');
         window.setTimeout(() => {
             window.location.href = listUrl;
+        }, 700);
+        return;
+    }
+
+    if (!canSubmitRenewalApplication(record)) {
+        showAppToast(
+            isRejectedRenewal(record)
+                ? '僅報備者與承接業務可修改／再次送出'
+                : '僅報備者與承接業務可申請續期',
+            'error',
+        );
+        const reviewUrl = page.dataset.reviewUrl || '/opportunities/review/';
+        window.setTimeout(() => {
+            window.location.href = `${reviewUrl}?id=${encodeURIComponent(id)}`;
         }, 700);
         return;
     }
@@ -4541,11 +4656,22 @@ function initRenewPage() {
             return;
         }
 
+        const current = getOpportunityById(id) || record;
+        if (!canSubmitRenewalApplication(current)) {
+            showAppToast(
+                isRejectedRenewal(current)
+                    ? '僅報備者與承接業務可修改／再次送出'
+                    : '僅報備者與承接業務可申請續期',
+                'error',
+            );
+            return;
+        }
+
         const nextProtection = updateNewProtection();
-        const baseStatus = getBaseOpportunityStatus(record) || record.status || 'approved';
-        const chain = getOpportunityReviewChain(record);
+        const baseStatus = getBaseOpportunityStatus(current) || current.status || 'approved';
+        const chain = getOpportunityReviewChain(current);
         upsertOpportunity({
-            ...record,
+            ...current,
             // 商機狀態與續期狀態分開：不改寫為 renewing；保留原 id 與 booking_code
             status: baseStatus,
             statusLabel: getStatusLabel(baseStatus),

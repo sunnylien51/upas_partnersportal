@@ -29,7 +29,7 @@
             <div class="role-preview-switch role-preview-switch--sidebar role-preview-switch--full justify-start" role="group" aria-label="預覽身分權限">
                 <button type="button" class="role-preview-btn is-active" data-role-switch="admin" aria-pressed="true">總管</button>
                 <button type="button" class="role-preview-btn" data-role-switch="sysadmin" aria-pressed="false" title="系統管理員">系統</button>
-                <button type="button" class="role-preview-btn" data-role-switch="oem_director" aria-pressed="false" title="原廠高階主管">高階主管</button>
+                <button type="button" class="role-preview-btn" data-role-switch="oem_director" aria-pressed="false" title="原廠高階業務主管">高階業務主管</button>
                 <button type="button" class="role-preview-btn" data-role-switch="oem_manager" aria-pressed="false" title="原廠業務主管">主管</button>
                 <button type="button" class="role-preview-btn" data-role-switch="oem_sales" aria-pressed="false" title="原廠業務">業務</button>
                 <button type="button" class="role-preview-btn" data-role-switch="dealer_tw" aria-pressed="false" title="經銷商／代理商">經銷代理</button>
