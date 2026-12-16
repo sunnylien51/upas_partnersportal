@@ -55,6 +55,8 @@ const DEFAULT_DEALER_LABELS = {
     oem: '原廠業務',
     tw: '台灣經銷商',
     overseas: '海外經銷商',
+    agent_tw: '台灣代理商',
+    agent_overseas: '海外代理商',
 };
 
 const RENEWAL_DAYS = 90;
@@ -1183,6 +1185,27 @@ function isDealerIdentity(identity) {
 
 function isOverseasPartnerIdentity(identity) {
     return identity === 'dealer_overseas' || identity === 'agent_overseas';
+}
+
+/** 商機「身份」欄位：經銷／代理分開；原廠內部為 oem */
+function dealerTypeForActor(actor = getPreviewActor()) {
+    const identity = actor?.identity || '';
+    if (identity === 'agent_tw') {
+        return 'agent_tw';
+    }
+    if (identity === 'agent_overseas') {
+        return 'agent_overseas';
+    }
+    if (identity === 'dealer_overseas') {
+        return 'overseas';
+    }
+    if (identity === 'dealer_tw') {
+        return 'tw';
+    }
+    if (isDealerIdentity(identity)) {
+        return isOverseasPartnerIdentity(identity) ? 'overseas' : 'tw';
+    }
+    return 'oem';
 }
 
 function getPartnersById() {
@@ -4387,9 +4410,7 @@ function initOpportunityForm() {
                 created_by: existingDraft?.created_by || previewActorKey(actor),
                 oem_sales_id: oemSalesId,
                 review_chain: resolveOemReviewChain(oemSalesId),
-                dealer: existingDraft?.dealer || (isDealerIdentity(actor.identity)
-                    ? (isOverseasPartnerIdentity(actor.identity) ? 'overseas' : 'tw')
-                    : 'oem'),
+                dealer: existingDraft?.dealer || dealerTypeForActor(actor),
                 data,
             });
 
@@ -4437,9 +4458,7 @@ function initOpportunityForm() {
                 status: 'reviewing',
                 amount: existing?.amount || '-',
                 amountValue: existing?.amountValue || 0,
-                dealer: existing?.dealer || (isDealerIdentity(actor.identity)
-                    ? (isOverseasPartnerIdentity(actor.identity) ? 'overseas' : 'tw')
-                    : 'oem'),
+                dealer: existing?.dealer || dealerTypeForActor(actor),
                 protection: '-',
                 booking_code: '',
                 review: null,

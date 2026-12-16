@@ -350,6 +350,8 @@ return [
         'oem' => '原廠業務',
         'tw' => '台灣經銷商',
         'overseas' => '海外經銷商',
+        'agent_tw' => '台灣代理商',
+        'agent_overseas' => '海外代理商',
     ],
     'opportunityFilters' => [
         [
@@ -360,6 +362,8 @@ return [
                 ['value' => 'oem', 'label' => '原廠業務'],
                 ['value' => 'tw', 'label' => '台灣經銷商'],
                 ['value' => 'overseas', 'label' => '海外經銷商'],
+                ['value' => 'agent_tw', 'label' => '台灣代理商'],
+                ['value' => 'agent_overseas', 'label' => '海外代理商'],
             ],
         ],
         [
@@ -506,9 +510,7 @@ return [
         ],
     ],
     'opportunityPagination' => [
-        'summary' => 'Showing 1-10 of 10 results',
-        'pages' => [1],
-        'current' => 1,
+        'pageSize' => 10,
     ],
     'productTabs' => [
         [

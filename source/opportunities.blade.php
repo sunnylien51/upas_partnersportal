@@ -19,6 +19,8 @@ title: 商機中心
         'oem' => '原廠業務',
         'tw' => '台灣經銷商',
         'overseas' => '海外經銷商',
+        'agent_tw' => '台灣代理商',
+        'agent_overseas' => '海外代理商',
     ];
     $salesNameById = [];
     $partnerById = [];
@@ -222,7 +224,7 @@ title: 商機中心
             </div>
 
             {{-- ========== 商機列表卡：表頭 + 列資料 + 分頁 ========== --}}
-            <div class="list-card">
+            <div class="list-card" data-opp-list data-page-size="{{ $page->opportunityPagination['pageSize'] ?? 10 }}">
                 <div class="list-card-body gap-3">
                     <div class="opp-list-scroll self-stretch">
                         <div class="opp-list-fit">
@@ -387,25 +389,10 @@ title: 商機中心
                         </div>
                     </div>
 
-                    {{-- 分頁（目前為示意 UI，資料：config opportunityPagination） --}}
+                    {{-- 分頁：依篩選結果由 JS 更新筆數與頁碼 --}}
                     <div class="pagination-bar">
-                        <p class="text-eb3 text-gray3 uppercase">{{ $page->opportunityPagination['summary'] }}</p>
-
-                        <nav class="pagination-nav self-start md:self-auto" aria-label="分頁">
-                            <button type="button" class="pagination-btn" aria-label="上一頁">
-                                <i data-lucide="chevron-left" class="w-4 h-4 text-gray4"></i>
-                            </button>
-                            @foreach ($page->opportunityPagination['pages'] as $pageNum)
-                                @if ($pageNum === '...')
-                                    <span class="pagination-btn text-gray3 pointer-events-none">...</span>
-                                @else
-                                    <button type="button" class="pagination-btn {{ (int) $pageNum === (int) $page->opportunityPagination['current'] ? 'is-active' : 'text-gray3' }}">{{ $pageNum }}</button>
-                                @endif
-                            @endforeach
-                            <button type="button" class="pagination-btn border-r-0" aria-label="下一頁">
-                                <i data-lucide="chevron-right" class="w-4 h-4 text-gray4"></i>
-                            </button>
-                        </nav>
+                        <p class="text-eb3 text-gray3 uppercase" data-opp-summary>Showing 0 of 0 results</p>
+                        <nav class="pagination-nav self-start md:self-auto" aria-label="商機分頁" data-opp-pagination></nav>
                     </div>
                 </div>
             </div>

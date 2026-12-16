@@ -344,6 +344,11 @@ function opportunityDateInRange(value, from, to) {
 const opportunityChips = document.querySelector('[data-opp-filter-chips]');
 const opportunityFilterPanel = document.querySelector('[data-opp-filter-panel]');
 const opportunityFilterToggle = document.querySelector('[data-opp-filter-toggle]');
+const opportunityListRoot = document.querySelector('[data-opp-list]');
+const opportunitySummary = document.querySelector('[data-opp-summary]');
+const opportunityPagination = document.querySelector('[data-opp-pagination]');
+const opportunityPageSize = Number(opportunityListRoot?.dataset.pageSize || 10);
+let opportunityPage = 1;
 const appliedOpportunityQuery = {
     query: '',
     status: '',
@@ -390,8 +395,69 @@ function commitOpportunityQuery() {
         return;
     }
     Object.assign(appliedOpportunityQuery, readDraftOpportunityQuery());
+    opportunityPage = 1;
     renderOpportunityChips();
     applyOpportunityFilters();
+}
+
+function renderOpportunityPagination(current, pages) {
+    if (!opportunityPagination) {
+        return;
+    }
+
+    opportunityPagination.replaceChildren();
+
+    const appendBtn = ({ label, icon, target, active, disabled, last, aria }) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `pagination-btn${active ? ' is-active' : ''}${!icon && !active ? ' text-gray3' : ''}${last ? ' border-r-0' : ''}`;
+        if (aria) {
+            btn.setAttribute('aria-label', aria);
+        }
+        if (disabled) {
+            btn.disabled = true;
+        }
+        if (icon) {
+            const iconEl = document.createElement('i');
+            iconEl.setAttribute('data-lucide', icon);
+            iconEl.className = 'w-4 h-4 text-gray4';
+            btn.appendChild(iconEl);
+        } else {
+            btn.textContent = label;
+        }
+        if (!disabled && target != null) {
+            btn.addEventListener('click', () => {
+                opportunityPage = target;
+                applyOpportunityFilters();
+            });
+        }
+        opportunityPagination.appendChild(btn);
+    };
+
+    appendBtn({
+        icon: 'chevron-left',
+        target: current - 1,
+        disabled: current <= 1,
+        aria: '上一頁',
+    });
+
+    for (let index = 1; index <= pages; index += 1) {
+        appendBtn({
+            label: String(index),
+            target: index,
+            active: index === current,
+        });
+    }
+
+    appendBtn({
+        icon: 'chevron-right',
+        target: current + 1,
+        disabled: current >= pages,
+        last: true,
+        aria: '下一頁',
+    });
+
+    refreshIcons(opportunityPagination);
 }
 
 function resetOpportunitySelect(selector) {
@@ -499,14 +565,12 @@ function applyOpportunityFilters() {
     const country = appliedOpportunityQuery.country;
     const dateFrom = appliedOpportunityQuery.dateFrom;
     const dateTo = appliedOpportunityQuery.dateTo;
-    const rows = document.querySelectorAll('[data-opp-row]');
-    let visibleCount = 0;
-
+    const rows = [...document.querySelectorAll('[data-opp-row]')];
     const salesFilterAllowed = roleCan('opportunity.filter.sales');
-    rows.forEach((row) => {
+
+    const matched = rows.filter((row) => {
         if (row.dataset.filterHide === '1') {
-            row.hidden = true;
-            return;
+            return false;
         }
         const visibilityOk = row.dataset.visibilityAllowed !== '0';
         const statusOk = !status || row.dataset.status === status;
@@ -515,17 +579,40 @@ function applyOpportunityFilters() {
         const countryOk = !country || (row.dataset.country || '') === country;
         const dateOk = opportunityDateInRange(row.dataset.oppDate || '', dateFrom, dateTo);
         const searchOk = query.length === 0 || (row.dataset.search || '').toLowerCase().includes(query);
-        const visible = visibilityOk && statusOk && salesOk && dealerOk && countryOk && dateOk && searchOk;
+        return visibilityOk && statusOk && salesOk && dealerOk && countryOk && dateOk && searchOk;
+    });
 
-        row.hidden = !visible;
-        if (visible) {
-            visibleCount += 1;
-        }
+    const total = matched.length;
+    const pageSize = Math.max(1, opportunityPageSize || 10);
+    const pages = Math.max(1, Math.ceil(total / pageSize) || 1);
+    if (opportunityPage > pages) {
+        opportunityPage = pages;
+    }
+    if (opportunityPage < 1) {
+        opportunityPage = 1;
+    }
+
+    const start = total === 0 ? 0 : (opportunityPage - 1) * pageSize;
+    const end = start + pageSize;
+
+    rows.forEach((row) => {
+        row.hidden = true;
+    });
+    matched.forEach((row, index) => {
+        row.hidden = !(index >= start && index < end);
     });
 
     if (filterEmpty) {
-        filterEmpty.hidden = visibleCount > 0 || rows.length === 0;
+        filterEmpty.hidden = total > 0 || rows.length === 0;
     }
+
+    if (opportunitySummary) {
+        opportunitySummary.textContent = total === 0
+            ? 'Showing 0 of 0 results'
+            : `Showing ${start + 1}-${Math.min(end, total)} of ${total} results`;
+    }
+
+    renderOpportunityPagination(opportunityPage, pages);
 }
 
 document.querySelector('[data-opp-clear]')?.addEventListener('click', clearOpportunityQuery);

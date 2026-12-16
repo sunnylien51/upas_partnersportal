@@ -196,7 +196,7 @@ title: 編輯夥伴資料
 
                             <div class="form-field" data-partner-assigned-sales-field hidden>
                                 <span class="form-label">所屬業務</span>
-                                <p class="text-cb3 text-gray3">審核時指定一位原廠業務。選定後才會出現在夥伴列表；未選顯示「—」。</p>
+                                <p class="text-cb3 text-gray3">僅供註冊紀錄，不影響審核。選定後才會出現在夥伴列表；未選顯示「—」。</p>
                                 <div class="form-select" data-form-select data-partner-assigned-sales-select>
                                     <input type="hidden" name="assigned_sales_id" value="{{ $sample['assigned_sales_id'] ?? '' }}" data-form-select-value>
                                     <button type="button" class="form-select-trigger" data-form-select-trigger aria-haspopup="listbox" aria-expanded="false">
