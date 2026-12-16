@@ -608,6 +608,115 @@ function opportunityReporterLine(record) {
     return name || identity || '';
 }
 
+/** 明細／表單「報備者經銷商／業務」：依 created_by 對夥伴，與列表同源 */
+function opportunityReporterPartner(record) {
+    const createdBy = String(record?.created_by || '').trim();
+    if (!createdBy || createdBy === 'admin') {
+        return null;
+    }
+    return getPartnersById().get(createdBy) || null;
+}
+
+function opportunityReporterCompanyLine(record) {
+    const createdBy = String(record?.created_by || '').trim();
+    if (!createdBy) {
+        return '—';
+    }
+    if (createdBy === 'admin') {
+        return '總管理者';
+    }
+    const partner = opportunityReporterPartner(record);
+    if (!partner) {
+        return opportunityReporterName(record) || createdBy || '—';
+    }
+    const company = String(partner.company || '').trim();
+    const name = String(partner.name || '').trim();
+    if (company && name) {
+        return `${company}／${name}`;
+    }
+    return name || company || createdBy || '—';
+}
+
+function opportunityReporterPhoneValue(record) {
+    const partner = opportunityReporterPartner(record);
+    if (partner) {
+        return String(partner.phone || '').trim() || '—';
+    }
+    if (String(record?.created_by || '').trim() === 'admin') {
+        const meta = getListMeta();
+        return String(meta.partner?.phone || '').trim() || '—';
+    }
+    return '—';
+}
+
+/** 新增表單：依目前預覽身分帶入報備者（等同登入會員自動帶入） */
+function reporterFieldsFromActor(actor = getPreviewActor(), form = null) {
+    const myId = previewActorKey(actor);
+    if (myId && myId !== 'admin') {
+        const partner = getPartnersById().get(myId);
+        if (partner) {
+            const company = String(partner.company || '').trim();
+            const name = String(partner.name || '').trim();
+            return {
+                dealer: company && name ? `${company}／${name}` : (name || company || '—'),
+                phone: String(partner.phone || '').trim() || '—',
+            };
+        }
+    }
+
+    const metaPartner = getListMeta().partner || {};
+    const company = String(
+        form?.dataset?.partnerCompany || metaPartner.company || '',
+    ).trim();
+    const contact = String(
+        form?.dataset?.partnerContact || metaPartner.contact || '',
+    ).trim();
+    const phone = String(
+        form?.dataset?.partnerPhone || metaPartner.phone || '',
+    ).trim();
+
+    if (myId === 'admin') {
+        return {
+            dealer: company && contact ? `${company}／${contact}` : '總管理者',
+            phone: phone || '—',
+        };
+    }
+
+    return {
+        dealer: company && contact ? `${company}／${contact}` : '—',
+        phone: phone || '—',
+    };
+}
+
+function syncOpportunityReporterFields(form, record = null) {
+    if (!form) {
+        return;
+    }
+    const dealerInput = form.querySelector('[name="reporter_dealer"]');
+    const phoneInput = form.querySelector('[name="reporter_phone"]');
+    if (!dealerInput && !phoneInput) {
+        return;
+    }
+
+    let dealer = '—';
+    let phone = '—';
+    if (record && String(record.created_by || '').trim()) {
+        dealer = opportunityReporterCompanyLine(record);
+        phone = opportunityReporterPhoneValue(record);
+    } else {
+        const fields = reporterFieldsFromActor(getPreviewActor(), form);
+        dealer = fields.dealer;
+        phone = fields.phone;
+    }
+
+    if (dealerInput) {
+        dealerInput.value = dealer;
+    }
+    if (phoneInput) {
+        phoneInput.value = phone;
+    }
+}
+
 function setRowReporterUi(row, record) {
     const reporterEl = row.querySelector('[data-opp-reporter]');
     if (!reporterEl) {
@@ -3492,11 +3601,8 @@ function renderReviewPage(record) {
         }
         return opportunityRequestedSalesName(record) || assigned || '—';
     })());
-    setReviewField(
-        'reporter_dealer',
-        `${page.dataset.partnerCompany || '經銷商'}／${page.dataset.partnerContact || ''}`
-    );
-    setReviewField('reporter_phone', page.dataset.partnerPhone || '—');
+    setReviewField('reporter_dealer', opportunityReporterCompanyLine(record));
+    setReviewField('reporter_phone', opportunityReporterPhoneValue(record));
     setReviewField('customer_company', fields.customer_company || record.customer_company || '—');
     setReviewField('customer_address', fields.customer_address || '—');
     setReviewField('contact_name', fields.contact_name || '—');
@@ -4321,6 +4427,9 @@ function initOpportunityForm() {
             applyOpportunityFormData(opportunityForm, existing);
         }
         syncOpportunityOemSalesField(opportunityForm, existing ? existing.oem_sales_id || '' : undefined);
+        syncOpportunityReporterFields(opportunityForm, existing
+            ? { created_by: existing.created_by || previewActorKey(getPreviewActor()) }
+            : null);
         syncTitles('draft', activeDraftId);
     } else if (activeRecordId) {
         const record = getOpportunityById(activeRecordId);
@@ -4354,6 +4463,7 @@ function initOpportunityForm() {
 
         applyOpportunityFormData(opportunityForm, catalogFormFallback(record));
         syncOpportunityOemSalesField(opportunityForm, record.oem_sales_id || '');
+        syncOpportunityReporterFields(opportunityForm, record);
         showCreateReviewResult(record.review, record.status, activeRecordId);
         syncTitles('resubmit', activeRecordId);
 
@@ -4388,9 +4498,25 @@ function initOpportunityForm() {
         document.querySelector('[data-create-update-review]')?.setAttribute('hidden', '');
         document.querySelector('[data-create-cancel-edit-review]')?.setAttribute('hidden', '');
         syncOpportunityOemSalesField(opportunityForm);
+        syncOpportunityReporterFields(opportunityForm, null);
     }
 
-    document.addEventListener('upas:rolechange', () => syncOpportunityOemSalesField(opportunityForm, null));
+    document.addEventListener('upas:rolechange', () => {
+        syncOpportunityOemSalesField(opportunityForm, null);
+        const lockedRecord = activeRecordId ? getOpportunityById(activeRecordId) : null;
+        const lockedDraft = activeDraftId ? getOpportunityDraft(activeDraftId) : null;
+        if (lockedRecord?.created_by) {
+            syncOpportunityReporterFields(opportunityForm, lockedRecord);
+            return;
+        }
+        if (lockedDraft?.created_by) {
+            syncOpportunityReporterFields(opportunityForm, {
+                created_by: lockedDraft.created_by,
+            });
+            return;
+        }
+        syncOpportunityReporterFields(opportunityForm, null);
+    });
 
     if (saveDraftBtn) {
         saveDraftBtn.addEventListener('click', () => {

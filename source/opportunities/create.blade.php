@@ -30,6 +30,7 @@ title: 新增商機
                 data-renew-url="{{ site_href($page, '/opportunities/renew') }}"
                 data-partner-company="{{ $page->partner['company'] }}"
                 data-partner-contact="{{ $page->partner['contact'] }}"
+                data-partner-phone="{{ $page->partner['phone'] }}"
                 novalidate
             >
                 <div class="review-layout">
